@@ -829,15 +829,15 @@
       pos.set(rt.id, { x: cx + Math.cos(ang) * rtR, y: cy + Math.sin(ang) * rtR, r: 14 });
     });
 
-    const sessR = minDim * 0.37;
+    const sessR = minDim * 0.325;
     sessions.forEach((s, i) => {
       const ang = (i / Math.max(1, sessions.length)) * Math.PI * 2 - Math.PI / 2 + 0.15;
-      const rad = s.parent_id ? sessR + 28 : sessR;
+      const rad = s.parent_id ? sessR + 24 : sessR;
       const size = s.risk_level === 'critical' ? 12 : s.risk_level === 'high' ? 10 : 8;
       pos.set(s.id, { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, r: size });
     });
 
-    const assetR = minDim * 0.455;
+    const assetR = minDim * 0.395;
     assets.forEach((a, i) => {
       const ang = (i / Math.max(1, assets.length)) * Math.PI * 2 + 0.4;
       pos.set(a.id, { x: cx + Math.cos(ang) * assetR, y: cy + Math.sin(ang) * assetR, r: a.kind === 'secret' ? 13 : 7 });
@@ -897,7 +897,7 @@
     const minDim = Math.min(w, h);
 
     // Subtle concentric orbital radar rings
-    [0.21, 0.37, 0.455].forEach((f, idx) => {
+    [0.21, 0.325, 0.395].forEach((f, idx) => {
       ctx.beginPath();
       ctx.strokeStyle = idx === 0 ? 'rgba(34,211,238,0.12)' : 'rgba(148,163,184,0.08)';
       ctx.lineWidth = 1;
@@ -949,7 +949,7 @@
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(sweepAng);
-    const sweepR = minDim * 0.455;
+    const sweepR = minDim * 0.395;
     const sweepGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, sweepR);
     sweepGrad.addColorStop(0, 'rgba(34,211,238,0.16)');
     sweepGrad.addColorStop(1, 'rgba(34,211,238,0.01)');
@@ -1148,6 +1148,8 @@
         b.type = 'button';
         b.style.cursor = 'pointer';
         b.style.width = '100%';
+        b.style.color = 'var(--text)';
+        b.style.textAlign = 'left';
         b.appendChild(el('span', '', other.label));
         b.appendChild(el('span', 'mini-pill pill-' + (e.kind === 'risk' ? 'critical' : e.kind === 'secret' ? 'warn' : e.kind === 'thinking' ? 'violet' : 'cyan'), e.kind.toUpperCase()));
         b.addEventListener('click', () => {

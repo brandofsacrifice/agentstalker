@@ -8,6 +8,18 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 
 ---
 
+## Inside AgentStalker (2050 HUD Preview)
+
+*All screenshots below are rendered using 100% synthetic mock telemetry (`nebula-api`, `quantum-mesh`, `sentinel-core`, `edge-proxy`).*
+
+| Live Feed · Flight Recorder · Pure-DOM Diff | Neural Constellation · Radar Sweep |
+| :---: | :---: |
+| ![AgentStalker Live Feed](docs/screenshots/01-live-feed.png) | ![AgentStalker Neural Constellation](docs/screenshots/02-neural-map.png) |
+| **Per-Agent Resource Radar & Kill Gate** | **SOC Triage Inbox & Secret Shield** |
+| ![AgentStalker Resource Radar](docs/screenshots/03-radar.png) | ![AgentStalker Security Matrix](docs/screenshots/04-security-triage.png) |
+
+---
+
 ## Why AgentStalker Is More Secure Than Commercial Desktop Dashboards
 
 | Security Control | Typical Electron / Localhost Dashboard | **AgentStalker** |
@@ -65,9 +77,9 @@ go run ./cmd/agentstalker --self-check
 
 ## What Makes It Feel Like 2030
 
-- **Live Neural Constellation (`2`):** Interactive 60fps HiDPI blast-radius graph connecting the Air-Gapped Host Core, agent runtimes, sessions/subagents, executed binaries, and cleartext-leak nodes with animated data-packet pulses, drag/zoom, blast-radius hover highlighting, and `RISK PATHS ONLY` isolation.
-- **Behavioral DNA & Trust Scores (`0–100`):** Zero-token Trust Score SVG rings, Read/Write/Exec/Think/Net DNA bars, prompt cache efficiency %, and consecutive failure-loop detection inside every selected session.
-- **Interactive Time-Travel Scrubber:** Color-coded chronological checkpoint strip — click any tick to jump straight to that step in the Inspector.
+- **Live Neural Constellation (`2`):** Interactive 60fps HiDPI blast-radius graph connecting the Air-Gapped Host Core, agent runtimes, sessions/subagents, executed binaries, and cleartext-leak nodes with a rotating radar sweep cone, critical/secret sonar pulse rings, animated data-packet pulses, drag/zoom, blast-radius hover highlighting, and `RISK PATHS ONLY` isolation.
+- **Behavioral DNA, Trust Scores & Flight Recorder Replay (`▶ REPLAY`):** Zero-token Trust Score SVG rings, Read/Write/Exec/Think/Net DNA bars, prompt cache efficiency %, failure-loop detection, and an interactive Time-Travel Scrubber with `1x` / `2x` / `4x` automated step-by-step **Flight Recorder** replay.
+- **Live Threat Posture HUD:** Persistent top-bar DEFCON badge (`NOMINAL` / `ELEVATED` / `THREAT ACTIVE`) synced live with your open SOC triage queue — click to jump straight into `4 SECURITY MATRIX`.
 - **Mind & Hands Causal Split View:** Toggle `MIND & HANDS` inside Live Feed to pair every `THINKING` trace (intent) side-by-side with the exact `ACTION` / `EXEC` tool calls (execution) on the same turn.
 - **Context-Aware Zero-FP Rules + Custom Watchdogs:** Separates real security findings from operational daemon retries, suppresses regex/doc/test-fixture false positives, flags loopback RPCs accurately, and lets you add custom local regex watchdog triggers (`WATCH-XXX`).
 - **Crystal-Clear Secret Shield Provenance:** Distinguishes `0 CLEAN` armed detectors from actual cleartext patterns found in source logs (masked in UI, linked to source log path, zero raw values ever stored).
