@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to **AgentStalker** are documented in this file.
+
+## v0.13.0
+- Added dedicated **Remote VPS orbital hubs** (`remote_host`) and dashed teal `ssh` edges in **2 NEURAL MAP**, always pinning every `remote-*` and `custom-*` source regardless of session cap.
+- Added **`TEST SSH`** read-only connectivity check (`testRemoteSource` IPC) using the exact same hardened SSH flags, with redacted error reporting.
+- Consolidated **5 SOURCES** right-hand builder into a single tabbed panel (**Local Watcher** | **Remote SSH** | **Watch Rules**).
+- Added **`HAND OFF ALL (N)`** batch triage button in **4 SECURITY MATRIX**.
+- Added `CHANGELOG.md`, `CONTRIBUTING.md`, GitHub issue/PR templates, README badges, and an architecture overview diagram.
+
+## v0.12.0
+- Added pull-only **Remote SSH Watchers** (`file`, `journald`, and `forced` key-pinned modes) over the OS `ssh` binary with zero listening ports, zero stored keys/passwords, strict host/path validation, hidden Windows console spawning, bounded `512 KB` streaming, and exponential backoff.
+- Added Hermes/Python structured log, systemd `journald` JSON, generic JSONL, and plain-text parsing with noisy housekeeping classification.
+- Added `docs/REMOTE_SSH.md` and updated `docs/SECURITY_ARCHITECTURE.md` (Section 9).
+- Refined README copy, security posture table, UI labels (`0 PORTS · OFFLINE UI`, `LOCAL HOST`), and mock screenshots.
+
+## v0.11.0
+- Fixed Live Feed severity pills (`CRIT` / `HIGH` / `WARN`), Fleet Rail badges, and Neural Map nodes to stay synced with resolved triage state live and across relaunches.
+- Added `IncludeResolved` filter + `TRIAGED` toggle pill in Live Feed, highest-severity-first rule sorting, and `triage_helper.py` self-trigger exemption.
+- Added **Flight Recorder Replay** (`1x` / `2x` / `4x`), top-bar **Threat Posture** badge (`NOMINAL` / `ELEVATED` / `THREAT ACTIVE`), Neural Map radar sweep & sonar pulses, and mock screenshot gallery.
+
+## v0.10.0
+- Added line-accurate 1-based source provenance (`ReadNumberedLinesFrom` with `ReadSlice('\n')`).
+- Added persistent SOC Triage Ledger (`triage.json`, `open_findings.json`, deterministic `AS-XXXXXXXX` IDs, live reload detection) and headless CLI triage flags.
+- Added **SOC Triage Inbox** UI (`OPEN` / `RESOLVED`, **Inbox Zero** banner, `✓ RESOLVE` / `FALSE POSITIVE` / `ACCEPT RISK` / `REOPEN` / `HAND OFF TO AGENT`).
+- Added bundled companion skill `.agents/skills/agentstalker-triage` (`triage_helper.py`) and `docs/CODE_SIGNING.md` + `.github/workflows/release.yml`.
+
+## v0.9.0
+- Added humanized intent cards (`READ`/`EDIT`/`WRITE`/`FIND`), shell binary cards with `COPY CMD`, pure-DOM inline `edit_file` diff viewer, relative timestamps, and `J`/`K`/`Space`/`/` keyboard navigation.
+
+## v0.8.0
+- Added 5-layer zero-trust scoped process termination gate (`Arm → Confirm → Audit Trail`), strictly unprivileged and session-only.
+
+## v0.7.0
+- Added per-agent live Win32 CPU/RAM resource deck with 60s dual-trace sparklines.
+
+## v0.6.0
+- Added **Mind & Hands** causal split view and user-defined local regex watchdog triggers (`WATCH-XXX`).
+
+## v0.5.0
+- Added zero-token **Behavioral DNA** fingerprints, Trust Score SVG rings, failure-loop detection, and interactive Time-Travel Scrubber.
+
+## v0.4.0
+- Added interactive 60fps HiDPI **Neural Constellation** blast-radius graph with packet pulses and `RISK PATHS ONLY` isolation.
+
+## v0.3.0 – v0.3.1
+- Fixed Live Feed flex-shrink collapse, added procedural multi-resolution PE icon (`scripts/genicon.go`), improved false-positive suppression, and exempted test/demo file writes from real cleartext leak counts.
+
+## v0.2.0
+- Added clickable KPI drill-down modals, severity filters, plain-English risk briefs, and Secret Shield provenance panel.
+
+## v0.1.0
+- Initial pure-Go (`CGO_ENABLED=0`), zero-port, offline WebView2 desktop HUD with Antigravity, Codex, Claude Code, GrokBot, and custom local log adapters.

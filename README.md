@@ -1,5 +1,10 @@
 # AgentStalker
 
+![License: MIT](https://img.shields.io/badge/license-MIT-34d399.svg)
+![Go 1.22+](https://img.shields.io/badge/go-1.22%2B-22d3ee.svg)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-60a5fa.svg)
+![Ports: 0 Listening](https://img.shields.io/badge/ports-0%20listening-10b981.svg)
+
 **Zero-token, pure-Go surveillance HUD for your local and remote AI agents.**
 
 Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, **Remote SSH (Hermes, systemd, VPS agents)**, and custom agents — in a single native desktop window with **0 open TCP/UDP ports**, **0 LLM tokens spent**, and **no Electron / Node / Python bloat**.
@@ -35,6 +40,20 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 | **Process Enumeration** | **Native Win32 `CreateToolhelp32Snapshot`** (zero shell spawning) |
 | **File Access** | **Strictly read-only** (`os.O_RDONLY`, SQLite `mode=ro&query_only=ON`) |
 | **Remote VPS Feeds** | **Pull-only OS `ssh.exe`** (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`, 0 keys stored) |
+
+### How It Works
+
+```mermaid
+flowchart LR
+  L["Local Logs & SQLite (O_RDONLY)"] --> I["Manager.Ingest"]
+  R["Remote VPS (Pull-Only OS ssh)"] --> I
+  I --> RED["security.Redact (13 Detectors)"]
+  RED --> RUL["security.EvaluateRules (0 Tokens)"]
+  RUL --> S["50k Ring Buffer & Triage Store"]
+  S <-->|"Native COM WebMessage (0 Ports)"| UI["Offline WebView2 HUD (SHA-256 CSP)"]
+  S --> T["open_findings.json / triage.json"]
+  T <--> SK["agentstalker-triage Skill"]
+```
 
 ---
 
@@ -113,6 +132,8 @@ go run ./cmd/agentstalker --self-check
 - [Security Architecture & Threat Model](docs/SECURITY_ARCHITECTURE.md)
 - [Remote SSH Watchers (Pull-Only VPS Monitoring)](docs/REMOTE_SSH.md)
 - [Windows 11 Smart App Control & Code Signing](docs/CODE_SIGNING.md)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
 - [Vulnerability Disclosure Policy](SECURITY.md)
 
 ## License

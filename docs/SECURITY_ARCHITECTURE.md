@@ -70,3 +70,11 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   - Strict allow-list validation on `host`, `port`, `mode`, and `target` both on save and immediately prior to spawning `ssh`.
   - Supports `forced` mode so users can pin a dedicated server-side `authorized_keys` key with `restrict,command="..."` for zero shell access.
   - Every remote line is capped at `512 KB` and passes through the exact same `security.Redact()` + `security.EvaluateRules()` pipeline as local transcripts.
+
+### 10. Persistent SOC Triage Ledger & Skill Bridge (`v0.10.0`+)
+- **Threat:** Leaving historical alerts unresolved hides new issues, while an agent-assisted triage workflow must never leak raw secrets into chat or silently rewrite user logs.
+- **Mitigation:**
+  - `open_findings.json` and `triage.json` are written atomically with `0600` permissions inside the user's config directory (`%APPDATA%\AgentStalker\`) and contain **zero raw secret values**.
+  - Finding IDs (`AS-XXXXXXXX`) are deterministic SHA-256 prefixes over rule/path metadata (never raw secret text).
+  - The companion `agentstalker-triage` helper (`triage_helper.py`) masks all 13 secret patterns before displaying any source line (`inspect-line`) and refuses to scrub a file (`scrub-line`) without an explicit `--confirm` flag, verifying JSONL validity and `0` remaining secret matches after replacement.
+  - SSH connectivity checks (`testRemoteSource`) redact all stderr output through `security.Redact()` before returning to the UI.
