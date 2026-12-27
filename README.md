@@ -1,7 +1,7 @@
 # AgentStalker
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-34d399.svg)
-![Go 1.22+](https://img.shields.io/badge/go-1.22%2B-22d3ee.svg)
+![Go 1.27+](https://img.shields.io/badge/go-1.27%2B-22d3ee.svg)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-60a5fa.svg)
 ![Ports: 0 Listening](https://img.shields.io/badge/ports-0%20listening-10b981.svg)
 
@@ -72,7 +72,7 @@ flowchart LR
 
 ## Quick Start (Build from Source)
 
-Requires **Go 1.22+** on Windows 10/11 (Edge WebView2 Runtime is preinstalled on Windows 11).
+Requires **Go 1.27+** on Windows 10/11 (Edge WebView2 Runtime is preinstalled on Windows 11).
 
 ```powershell
 # Run unit tests & static checks
@@ -96,18 +96,50 @@ go run ./cmd/agentstalker --self-check
 
 ---
 
-## Key Features
+## Feature Guide (Tab by Tab)
 
-- **Live Neural Constellation (`2`):** Interactive 60fps HiDPI blast-radius graph connecting the Local Host core, agent runtimes, sessions/subagents, executed binaries, and cleartext-leak nodes with a rotating radar sweep cone, critical/secret sonar pulse rings, animated data-packet pulses, drag/zoom, blast-radius hover highlighting, and `RISK PATHS ONLY` isolation.
-- **Behavioral DNA, Trust Scores & Flight Recorder Replay (`▶ REPLAY`):** Zero-token Trust Score SVG rings, Read/Write/Exec/Think/Net DNA bars, prompt cache efficiency %, failure-loop detection, and an interactive Time-Travel Scrubber with `1x` / `2x` / `4x` automated step-by-step **Flight Recorder** replay.
-- **Live Threat Posture HUD:** Persistent top-bar DEFCON badge (`NOMINAL` / `ELEVATED` / `THREAT ACTIVE`) synced live with your open SOC triage queue — click to jump straight into `4 SECURITY MATRIX`.
-- **Mind & Hands Causal Split View:** Toggle `MIND & HANDS` inside Live Feed to pair every `THINKING` trace (intent) side-by-side with the exact `ACTION` / `EXEC` tool calls (execution) on the same turn.
-- **Context-Aware Zero-FP Rules + Custom Watchdogs:** Separates real security findings from operational daemon retries, suppresses regex/doc/test-fixture false positives, flags loopback RPCs accurately, and lets you add custom local regex watchdog triggers (`WATCH-XXX`).
-- **Crystal-Clear Secret Shield Provenance:** Distinguishes `0 CLEAN` armed detectors from actual cleartext patterns found in source logs (masked in UI, linked to source log path, zero raw values ever stored).
-- **Per-Agent Live Resource Monitor + 5-Layer Kill Gate (`3 RADAR`):** Real Win32 CPU %, RAM, Peak RAM, threads, full exe paths, and 60s dual-trace sparklines grouped per agent family (`Antigravity`, `GrokBot`, `Codex`, etc.), plus an optional session-only **Arm → Confirm → Audit Trail** kill gate (zero Admin, zero UAC, strictly scoped to tracked user-owned agent processes).
-- **SOC Triage Inbox & `agentstalker-triage` Companion Skill (`4 SECURITY MATRIX`):** Deterministic `AS-XXXXXXXX` finding IDs, line-accurate `path:line` source provenance, persistent `triage.json` resolutions (`OPEN` / `RESOLVED` / `FALSE POSITIVE` / `ACCEPTED RISK`), live-sync **Inbox Zero** mode, and one-click **Hand Off to Agent** prompts that work seamlessly with the bundled [`.agents/skills/agentstalker-triage`](.agents/skills/agentstalker-triage/SKILL.md) skill to vault/rotate and scrub cleartext secret lines safely.
-- **Humanized Intent Cards & Pure-DOM Diff Inspector:** `READ`/`EDIT`/`WRITE`/`FIND` semantic badges, bold `$_` shell binary cards with one-click `COPY CMD`, relative timestamps, `J`/`K`/`Space`/`/` power navigation, and color-coded inline diffs for every `edit_file` action (zero `innerHTML`).
-- **100% Clickable KPIs & Branded Native `.exe` Icon:** Every top-bar counter opens a live drill-down modal (Fleet Directory, Observed Token Burn, Security Matrix, Secret Provenance, Security Self-Audit). Pure-Go procedural multi-resolution Cyber-Radar Eye icon embedded right inside `agentstalker.exe`.
+New to AgentStalker? Every view is built so you can go from high-level glance to exact log line in one click — no memorizing flags required.
+
+### Top Bar & Clickable Counters
+- **60-Second Live Heartbeat:** Mini activity graph showing actions (cyan), thinking traces (violet), and risk flags (red) per second. Hover for exact counts.
+- **Clickable KPIs:** Every counter opens a drill-down — **Agents · Sess** (all discovered sessions), **Events** (full stream), **Sec Flags** (Security Matrix), **Secrets** (Secret Shield provenance), and **Obs Tok** (observed token usage reported by your agents; AgentStalker itself spends **0** tokens).
+- **Threat Posture Badge:** Instant status pill (`NOMINAL`, `ELEVATED`, or `THREAT ACTIVE`) driven live by your open triage queue.
+- **`0 PORTS · OFFLINE UI` Seal:** Click to inspect the live self-audit (CSP SHA-256 hashes, zero open ports, pure-Go loader, Remote SSH policy).
+- **`Ctrl+K` Command Palette:** Jump to any view, session, risk filter, or redacted report export from the keyboard.
+
+### 1. Live Feed
+Your real-time stream across every connected local and remote agent.
+- **Fleet Rail (Left):** Click `ALL FLEET` or any single agent/subagent session. Risk badges clear automatically as you resolve alerts.
+- **Quick Filters:** Filter by event kind (`ALL`, `ACTIONS`, `EXEC`, `THINKING`, `LOGS`), exact severity (`CRIT`, `HIGH`, `WARN`), live search / `/regex/`, or toggle **`TRIAGED`** to peek at already-cleared alerts.
+- **Stream vs. Mind & Hands:** Switch to **`MIND & HANDS`** to see each agent's reasoning (`THINKING`) side-by-side with the exact commands or file edits it triggered on that turn.
+- **Session DNA & Flight Recorder Replay:** Selecting a session reveals its `0–100` Trust Score ring, Read/Write/Exec/Think/Net DNA bar, prompt cache efficiency, failure-loop detector, and a chronological scrubber — click any tick or hit **`▶ REPLAY`** (`1x` / `2x` / `4x`) to watch the session play back step by step.
+- **Event Inspector (Right):** Full redacted metadata, plain-English risk audit, copyable shell command cards, and color-coded inline diffs for `edit_file` actions (built strictly with safe DOM APIs).
+
+### 2. Neural Map
+An interactive visual map of how your agents connect to your machine, remote servers, commands, and alerts.
+- **Color-Coded Hubs:** Green **`LOCAL HOST`**, teal dashed **`REMOTE VPS`** hubs (with dashed SSH edges), cyan agent runtimes, violet thinking-heavy sessions, crimson security flags, and amber cleartext secret nodes.
+- **Interactive Navigation:** Drag to pan, scroll to zoom, click any node to highlight its connected edges and inspect telemetry, or toggle **`RISK PATHS ONLY`** to isolate active issues. Newly added VPS and custom watchers always appear here automatically.
+
+### 3. Radar
+A lightweight Task Manager scoped strictly to AI agent processes (zero PowerShell/shell spawning).
+- **Per-Agent Resource Deck:** Cards grouped by agent family (`Antigravity`, `Codex`, `Claude Code`, `GrokBot`, etc.) showing live CPU %, RAM, peak RAM, thread count, and 60-second dual-trace sparklines. Click a card to filter the process tree.
+- **Command Frequency Ledger:** Deduplicated shell commands sorted by frequency — click any row to filter Live Feed to that command.
+- **Opt-In Kill Gate:** Starts **`LOCKED · READ-ONLY`** on every launch. If you want to stop a stuck user-owned agent process, toggle to arm (session-only, never saved, no Admin/UAC), click `KILL`, verify the executable path in the confirmation modal, and confirm — every action is recorded in the Live Feed audit trail.
+
+### 4. Security Matrix (SOC Triage Inbox)
+Turns noisy security flags into a clear, actionable inbox you can actually work down to **Inbox Zero**.
+- **Security vs. Operational:** Separates real security findings (`EXEC-*`, `PRIV-*`, `CRED-*`, `NET-*`, `SUPPLY-*`) from routine daemon retries or non-zero exit codes.
+- **Plain-English Cards & Provenance:** Expand any grouped card to read *why* it flagged, what pattern matched, the exact `path:line` location, and a deterministic **`AS-XXXXXXXX`** finding ID.
+- **Clear & Track:** Click **`✓ RESOLVE`**, **`FALSE POSITIVE`**, or **`ACCEPT RISK`** — counts drop live across Security Matrix, Live Feed, Fleet Rail, and Neural Map, and stay cleared across relaunches. Switch to **`RESOLVED`** anytime to review history or **`REOPEN`**.
+- **Secret Shield Provenance:** Shows which detectors are clean (`0 HITS`) vs. actual cleartext patterns found in source logs (raw values are masked before entering memory, never stored).
+- **Agent-Assisted Triage:** Click **`HAND OFF TO AGENT`** on a finding (or **`HAND OFF ALL (N)`** for a batch) to copy a prompt for the bundled [`.agents/skills/agentstalker-triage`](.agents/skills/agentstalker-triage/SKILL.md) skill, which inspects lines with secrets masked and waits for your confirmation before scrubbing a rotated credential.
+- **Redacted Reports:** Export double-redacted `.md` or `.json` snapshots to `Documents\AgentStalker-Reports`.
+
+### 5. Sources
+Live health telemetry (`watching` / `idle` / `error`, files tracked, bytes read, events emitted) for every built-in and custom watcher, plus a compact 3-tab panel:
+- **Local Watcher:** Add any local `*.jsonl` or `*.log` file, folder, or glob.
+- **Remote SSH:** Add pull-only VPS log watchers (`file`, `journald`, or `forced` key-pinned mode) with a **`TEST SSH`** pre-flight button before saving. No SSH keys or passwords are stored.
+- **Watch Rules:** Create custom local regex triggers (`WATCH-XXX`) that flag matching events with your chosen severity — zero tokens spent.
 
 ### Headless Triage CLI Bridge
 ```powershell
@@ -131,7 +163,6 @@ go run ./cmd/agentstalker --self-check
 
 - [Security Architecture & Threat Model](docs/SECURITY_ARCHITECTURE.md)
 - [Remote SSH Watchers (Pull-Only VPS Monitoring)](docs/REMOTE_SSH.md)
-- [Windows 11 Smart App Control & Code Signing](docs/CODE_SIGNING.md)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
 - [Vulnerability Disclosure Policy](SECURITY.md)
