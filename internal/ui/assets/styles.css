@@ -281,6 +281,44 @@ html, body {
 .ctrl-btn.live { background: var(--emerald-soft); border-color: rgba(52, 211, 153, 0.45); color: var(--emerald); }
 .ctrl-btn.paused { background: var(--amber-soft); border-color: rgba(251, 191, 36, 0.45); color: var(--amber); }
 
+/* SESSION DNA & TIME-TRAVEL SCRUBBER */
+.dna-bar {
+  display: flex; align-items: center; gap: 12px; padding: 8px 12px; flex-shrink: 0;
+  background: linear-gradient(90deg, rgba(16, 26, 44, 0.96), rgba(9, 14, 24, 0.96));
+  border-bottom: 1px solid rgba(34, 211, 238, 0.25);
+}
+.trust-ring-wrap { position: relative; width: 42px; height: 42px; flex-shrink: 0; }
+.trust-ring-svg { width: 42px; height: 42px; transform: rotate(-90deg); }
+.trust-ring-num {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 800; color: #f8fafc;
+}
+.dna-meta { display: flex; flex-direction: column; gap: 3px; min-width: 175px; }
+.dna-title-row { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; font-weight: 700; }
+.dna-bar-strip { display: flex; height: 5px; border-radius: 99px; overflow: hidden; background: rgba(148, 163, 184, 0.14); width: 100%; }
+.dna-seg-read { background: #38bdf8; }
+.dna-seg-write { background: #34d399; }
+.dna-seg-exec { background: #fbbf24; }
+.dna-seg-think { background: #a78bfa; }
+.dna-seg-net { background: #f43f5e; }
+.scrubber-wrap { flex: 1; min-width: 120px; display: flex; flex-direction: column; gap: 3px; }
+.scrubber-track {
+  display: flex; align-items: flex-end; gap: 1px; height: 22px; padding: 2px 3px;
+  background: rgba(5, 8, 14, 0.85); border: 1px solid var(--border); border-radius: 5px;
+  overflow: hidden;
+}
+.scrub-tick {
+  flex: 1; min-width: 2px; border: none; padding: 0; cursor: pointer;
+  background: rgba(148, 163, 184, 0.42); height: 50%; border-radius: 1px;
+  transition: height 0.1s ease, background 0.1s ease;
+}
+.scrub-tick:hover { height: 100% !important; background: #fff !important; }
+.scrub-tick.t-EXEC, .scrub-tick.t-ACTION { background: rgba(34, 211, 238, 0.72); height: 68%; }
+.scrub-tick.t-THINKING { background: rgba(167, 139, 250, 0.78); height: 80%; }
+.scrub-tick.r-warn { background: var(--amber); height: 85%; }
+.scrub-tick.r-high, .scrub-tick.r-critical { background: var(--crimson); height: 100%; }
+.scrubber-hint { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* EVENT STREAM */
 .event-stream { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
 .ev-wrap {

@@ -51,6 +51,7 @@
     neuralZoom: 1,
     neuralPanX: 0,
     neuralPanY: 0,
+    sessionDNA: null,
   };
 
   let rpcSeq = 1;
@@ -1391,6 +1392,105 @@
     document.querySelectorAll('.rpill').forEach((b) => b.classList.toggle('active', b.dataset.risk === state.activeExactRisk));
   }
 
+  // ---- Session DNA & Time-Travel Scrubber (2030 Innovation #2) ----
+  async function loadSessionDNA(sessionID) {
+    const bar = $('dna-bar');
+    if (!sessionID) {
+      state.sessionDNA = null;
+      bar.classList.add('hidden');
+      return;
+    }
+    try {
+      const dna = await rpc('getSessionDNA', { session_id: sessionID });
+      state.sessionDNA = dna;
+      renderDNABar();
+    } catch {
+      bar.classList.add('hidden');
+    }
+  }
+
+  function renderDNABar() {
+    const bar = $('dna-bar');
+    const dna = state.sessionDNA;
+    clearNode(bar);
+    if (!dna || !state.selectedSession) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+
+    const score = Number(dna.trust_score || 0);
+    const col = score >= 85 ? '#34d399' : score >= 65 ? '#fbbf24' : '#f43f5e';
+    const ringWrap = el('div', 'trust-ring-wrap');
+    ringWrap.title = dna.trust_reason || 'Session Trust Score';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 36 36');
+    svg.setAttribute('class', 'trust-ring-svg');
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    bg.setAttribute('cx', '18'); bg.setAttribute('cy', '18'); bg.setAttribute('r', '15');
+    bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', 'rgba(148,163,184,0.2)'); bg.setAttribute('stroke-width', '3.2');
+    const fg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    const circ = 2 * Math.PI * 15;
+    fg.setAttribute('cx', '18'); fg.setAttribute('cy', '18'); fg.setAttribute('r', '15');
+    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', col); fg.setAttribute('stroke-width', '3.2');
+    fg.setAttribute('stroke-dasharray', String(circ));
+    fg.setAttribute('stroke-dashoffset', String(circ * (1 - score / 100)));
+    fg.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(bg); svg.appendChild(fg);
+    ringWrap.appendChild(svg);
+    ringWrap.appendChild(el('div', 'trust-ring-num', String(score)));
+    bar.appendChild(ringWrap);
+
+    const meta = el('div', 'dna-meta');
+    const tRow = el('div', 'dna-title-row');
+    const pillCls = score >= 85 ? 'pill-emerald' : score >= 65 ? 'pill-warn' : 'pill-critical';
+    tRow.appendChild(el('span', 'mini-pill ' + pillCls, dna.trust_label));
+    tRow.appendChild(el('span', 'pane-meta', 'CACHE ' + dna.cache_efficiency_pct + '%'));
+    if (dna.loop_warning) tRow.appendChild(el('span', 'mini-pill pill-warn', 'LOOP'));
+    meta.appendChild(tRow);
+
+    const strip = el('div', 'dna-bar-strip');
+    const tot = Math.max(1, dna.read_count + dna.write_count + dna.exec_count + dna.think_count + dna.net_count);
+    strip.title = 'DNA: ' + dna.read_count + ' read · ' + dna.write_count + ' write · ' + dna.exec_count + ' exec · ' + dna.think_count + ' think · ' + dna.net_count + ' net';
+    const addSeg = (cls, cnt) => {
+      if (!cnt) return;
+      const seg = el('div', cls);
+      seg.style.width = (cnt / tot * 100) + '%';
+      strip.appendChild(seg);
+    };
+    addSeg('dna-seg-read', dna.read_count);
+    addSeg('dna-seg-write', dna.write_count);
+    addSeg('dna-seg-exec', dna.exec_count);
+    addSeg('dna-seg-think', dna.think_count);
+    addSeg('dna-seg-net', dna.net_count);
+    meta.appendChild(strip);
+    bar.appendChild(meta);
+
+    // Interactive Time-Travel Scrubber
+    const scrubWrap = el('div', 'scrubber-wrap');
+    const hint = el('div', 'scrubber-hint', 'TIME-TRAVEL SCRUBBER · ' + (dna.ticks || []).length + ' checkpoints — click any tick');
+    const track = el('div', 'scrubber-track');
+    for (const tk of dna.ticks || []) {
+      const btn = el('button', 'scrub-tick t-' + tk.kind + ' r-' + (tk.risk_level || 'info'));
+      btn.type = 'button';
+      btn.title = fmtTime(tk.timestamp) + ' · ' + tk.kind + ' · ' + tk.title;
+      btn.addEventListener('mouseenter', () => {
+        hint.textContent = fmtTime(tk.timestamp) + ' [Step ' + tk.step_index + '] ' + tk.kind + ': ' + tk.title;
+      });
+      btn.addEventListener('click', () => {
+        selectEvent(tk.event_id);
+        showToast('Time-traveled to step ' + tk.step_index + ' (' + fmtTime(tk.timestamp) + ')');
+      });
+      track.appendChild(btn);
+    }
+    track.addEventListener('mouseleave', () => {
+      hint.textContent = dna.loop_warning ? ('⚠ ' + dna.loop_warning) : ('TIME-TRAVEL SCRUBBER · ' + (dna.ticks || []).length + ' checkpoints');
+    });
+    scrubWrap.appendChild(track);
+    scrubWrap.appendChild(hint);
+    bar.appendChild(scrubWrap);
+  }
+
   async function refreshQuery(appendOlder) {
     const beforeID = appendOlder && state.events.length ? state.events[state.events.length - 1].id : 0;
     try {
@@ -1400,6 +1500,7 @@
       state.totalStored = res.total_stored || state.totalStored;
       updateKPIs();
       renderStream();
+      if (!appendOlder) loadSessionDNA(state.selectedSession);
     } catch {}
   }
 

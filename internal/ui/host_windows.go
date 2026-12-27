@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/brandofsacrifice/agentstalker/internal/adapters"
+	"github.com/brandofsacrifice/agentstalker/internal/analytics"
 	"github.com/brandofsacrifice/agentstalker/internal/export"
 	"github.com/brandofsacrifice/agentstalker/internal/model"
 	"github.com/brandofsacrifice/agentstalker/internal/store"
@@ -455,6 +456,28 @@ func (h *hostState) handleIPC(raw string) {
 
 	case "getGraph":
 		reply(true, h.store.Graph(24), "")
+
+	case "getSessionDNA":
+		var p struct {
+			SessionID string `json:"session_id"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil || p.SessionID == "" {
+			reply(false, nil, "session_id required")
+			return
+		}
+		var target model.AgentSession
+		for _, s := range h.store.Sessions() {
+			if s.ID == p.SessionID {
+				target = s
+				break
+			}
+		}
+		evs := h.store.QueryEvents(model.EventFilter{SessionID: p.SessionID, Limit: 500}, true)
+		// QueryEvents returns newest-first; reverse to oldest-first for timeline & loops.
+		for i, j := 0, len(evs)-1; i < j; i, j = i+1, j-1 {
+			evs[i], evs[j] = evs[j], evs[i]
+		}
+		reply(true, analytics.ComputeSessionDNA(target, evs), "")
 
 	case "getSecurityMatrix":
 		var p struct {
