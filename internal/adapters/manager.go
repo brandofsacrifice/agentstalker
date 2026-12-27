@@ -85,6 +85,14 @@ func (m *Manager) Ingest(ev model.Event) {
 
 	ev.RedactedCount = redTotal
 	ev.RedactedFixture = sawFixture && redTotal == 0
+
+	// Self-review precision: test/demo file write actions contain fake secret fixtures by design.
+	// Still keep text masked in UI, but classify them as synthetic instead of real leaks.
+	if ev.RedactedCount > 0 && isTestFixtureWrite(ev) {
+		ev.RedactedFixture = true
+		ev.RedactedCount = 0
+		ev.RedactedTypes = nil
+	}
 	if len(typeSet) > 0 {
 		types := make([]string, 0, len(typeSet))
 		for t := range typeSet {
@@ -172,4 +180,42 @@ func (m *Manager) startCustom(src config.CustomSource) {
 // Stop shuts down all active watcher goroutines cleanly.
 func (m *Manager) Stop() {
 	m.cancel()
+}
+
+func isTestFixtureWrite(ev model.Event) bool {
+	if ev.Kind != model.KindAction {
+		return false
+	}
+	l := ev.ToolName
+	if l != "write_file" && l != "edit_file" {
+		return false
+	}
+	args := ev.ArgsJSON
+	return len(args) > 0 && (containsCI(args, "_test.go") || containsCI(args, "demo.go"))
+}
+
+func containsCI(s, sub string) bool {
+	if len(sub) > len(s) {
+		return false
+	}
+	for i := 0; i <= len(s)-len(sub); i++ {
+		match := true
+		for j := 0; j < len(sub); j++ {
+			a, b := s[i+j], sub[j]
+			if a >= 'A' && a <= 'Z' {
+				a += 32
+			}
+			if b >= 'A' && b <= 'Z' {
+				b += 32
+			}
+			if a != b {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
