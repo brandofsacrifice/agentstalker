@@ -1,0 +1,559 @@
+//go:build windows
+
+package ui
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/brandofsacrifice/agentstalker/internal/adapters"
+	"github.com/brandofsacrifice/agentstalker/internal/export"
+	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/wailsapp/go-webview2/pkg/edge"
+	"golang.org/x/sys/windows"
+)
+
+const (
+	wsOverlappedWindow = 0x00CF0000
+	wsVisible          = 0x10000000
+	swShowNormal       = 1
+	wmDestroy          = 0x0002
+	wmSize             = 0x0005
+	wmMove             = 0x0003
+	wmMoving           = 0x0216
+	wmAppPush          = 0x8001 // WM_APP + 1
+	wmGetMinMaxInfo    = 0x0024
+	idcArrow           = 32512
+	dwmwaUseImmersive  = 20
+	cfUnicodeText      = 13
+	gmemMoveable       = 0x0002
+)
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+	dwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
+
+	procRegisterClassExW        = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW         = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW          = user32.NewProc("DefWindowProcW")
+	procGetMessageW             = user32.NewProc("GetMessageW")
+	procTranslateMessage        = user32.NewProc("TranslateMessage")
+	procDispatchMessageW        = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage         = user32.NewProc("PostQuitMessage")
+	procPostMessageW            = user32.NewProc("PostMessageW")
+	procShowWindow              = user32.NewProc("ShowWindow")
+	procUpdateWindow            = user32.NewProc("UpdateWindow")
+	procLoadCursorW             = user32.NewProc("LoadCursorW")
+	procGetSystemMetrics        = user32.NewProc("GetSystemMetrics")
+	procSetProcessDpiAwareCtx   = user32.NewProc("SetProcessDpiAwarenessContext")
+	procOpenClipboard           = user32.NewProc("OpenClipboard")
+	procCloseClipboard          = user32.NewProc("CloseClipboard")
+	procEmptyClipboard          = user32.NewProc("EmptyClipboard")
+	procSetClipboardData        = user32.NewProc("SetClipboardData")
+	procGetModuleHandleW        = kernel32.NewProc("GetModuleHandleW")
+	procGlobalAlloc             = kernel32.NewProc("GlobalAlloc")
+	procGlobalLock              = kernel32.NewProc("GlobalLock")
+	procGlobalUnlock            = kernel32.NewProc("GlobalUnlock")
+	procRtlMoveMemory           = kernel32.NewProc("RtlMoveMemory")
+	procCreateSolidBrush        = gdi32.NewProc("CreateSolidBrush")
+	procDwmSetWindowAttribute   = dwmapi.NewProc("DwmSetWindowAttribute")
+)
+
+type wndClassExW struct {
+	cbSize        uint32
+	style         uint32
+	lpfnWndProc   uintptr
+	cbClsExtra    int32
+	cbWndExtra    int32
+	hInstance     uintptr
+	hIcon         uintptr
+	hCursor       uintptr
+	hbrBackground uintptr
+	lpszMenuName  *uint16
+	lpszClassName *uint16
+	hIconSm       uintptr
+}
+
+type point struct {
+	x, y int32
+}
+
+type msgStruct struct {
+	hwnd    uintptr
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      point
+}
+
+type minMaxInfo struct {
+	ptReserved     point
+	ptMaxSize      point
+	ptMaxPosition  point
+	ptMinTrackSize point
+	ptMaxTrackSize point
+}
+
+// HostOptions configures the air-gapped native WebView2 window.
+type HostOptions struct {
+	Title           string
+	DevToolsEnabled bool
+	DemoMode        bool
+	Store           *store.Store
+	Adapters        *adapters.Manager
+}
+
+type ipcRequest struct {
+	ID      string          `json:"id"`
+	Method  string          `json:"method"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+type ipcEnvelope struct {
+	Type    string `json:"type"` // "response" | "delta"
+	ID      string `json:"id,omitempty"`
+	OK      bool   `json:"ok,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Payload any    `json:"payload,omitempty"`
+}
+
+type hostState struct {
+	hwnd     uintptr
+	chromium *edge.Chromium
+	webview  *edge.ICoreWebView2
+	store    *store.Store
+	adapters *adapters.Manager
+
+	pushMu    sync.Mutex
+	pushQueue []string
+	ready     bool
+}
+
+var activeHost *hostState
+
+// Run starts the native Win32 + WebView2 UI loop (must be called on main goroutine).
+func Run(opts HostOptions) error {
+	runtime.LockOSThread()
+
+	// Per-Monitor DPI Awareness v2 (-4) for razor-sharp rendering on high-DPI displays.
+	_, _, _ = procSetProcessDpiAwareCtx.Call(^uintptr(3))
+
+	html, styleHash, scriptHash, err := BuildHardenedHTML()
+	if err != nil {
+		return fmt.Errorf("embed assets: %w", err)
+	}
+	opts.Store.SetSecurityMeta(styleHash, scriptHash, true, opts.DemoMode, opts.DevToolsEnabled)
+
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	className, _ := windows.UTF16PtrFromString("AgentStalkerHUDClass")
+	winTitle, _ := windows.UTF16PtrFromString(opts.Title)
+
+	// Dark obsidian brush (#06090f -> BGR 0x000F0906) eliminates white flash on launch.
+	bgBrush, _, _ := procCreateSolidBrush.Call(0x000F0906)
+	cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
+
+	wc := wndClassExW{
+		cbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
+		lpfnWndProc:   syscall.NewCallback(wndProc),
+		hInstance:     hInst,
+		hCursor:       cursor,
+		hbrBackground: bgBrush,
+		lpszClassName: className,
+	}
+	if r, _, callErr := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		return fmt.Errorf("RegisterClassExW failed: %v", callErr)
+	}
+
+	screenW, _, _ := procGetSystemMetrics.Call(0)
+	screenH, _, _ := procGetSystemMetrics.Call(1)
+	winW := uintptr(1460)
+	winH := uintptr(920)
+	if screenW > 0 && winW > screenW-80 {
+		winW = screenW - 80
+	}
+	if screenH > 0 && winH > screenH-80 {
+		winH = screenH - 80
+	}
+	posX := (screenW - winW) / 2
+	posY := (screenH - winH) / 2
+
+	hwnd, _, callErr := procCreateWindowExW.Call(
+		0,
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(winTitle)),
+		wsOverlappedWindow|wsVisible,
+		posX, posY, winW, winH,
+		0, 0, hInst, 0,
+	)
+	if hwnd == 0 {
+		return fmt.Errorf("CreateWindowExW failed: %v", callErr)
+	}
+
+	// Enable Windows 11 native dark title bar.
+	var darkMode int32 = 1
+	_, _, _ = procDwmSetWindowAttribute.Call(hwnd, dwmwaUseImmersive, uintptr(unsafe.Pointer(&darkMode)), 4)
+
+	_, _, _ = procShowWindow.Call(hwnd, swShowNormal)
+	_, _, _ = procUpdateWindow.Call(hwnd)
+
+	// Isolate WebView2 browser profile inside %LOCALAPPDATA%\AgentStalker\WebView2Data.
+	localAppData := os.Getenv("LOCALAPPDATA")
+	if localAppData == "" {
+		localAppData = os.TempDir()
+	}
+	dataPath := filepath.Join(localAppData, "AgentStalker", "WebView2Data")
+	_ = os.MkdirAll(dataPath, 0o700)
+
+	chromium := edge.NewChromium()
+	chromium.DataPath = dataPath
+	chromium.Debug = opts.DevToolsEnabled
+	// Disable unneeded browser background features & network predictors for maximum air-gap hygiene.
+	chromium.AdditionalBrowserArgs = []string{
+		"--disable-features=msWebOOUI,msPdfOOUI,Translate,MediaRouter",
+		"--disable-background-networking",
+		"--disable-component-update",
+		"--disable-sync",
+		"--disable-extensions",
+		"--no-pings",
+		"--disable-domain-reliability",
+	}
+
+	h := &hostState{
+		hwnd:     hwnd,
+		chromium: chromium,
+		store:    opts.Store,
+		adapters: opts.Adapters,
+	}
+	activeHost = h
+
+	chromium.MessageCallback = func(message string, sender *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
+		h.webview = sender
+		h.handleIPC(message)
+	}
+
+	// Hard-block EVERY network resource request inside WebView2.
+	chromium.WebResourceRequestedCallback = func(req *edge.ICoreWebView2WebResourceRequest, args *edge.ICoreWebView2WebResourceRequestedEventArgs) {
+		uri, err := req.GetUri()
+		if err != nil {
+			return
+		}
+		lower := strings.ToLower(uri)
+		if strings.HasPrefix(lower, "about:") || strings.HasPrefix(lower, "data:") {
+			return
+		}
+		if env := chromium.Environment(); env != nil {
+			if resp, rErr := env.CreateWebResourceResponse([]byte("Blocked by AgentStalker Air-Gap Policy"), 403, "Forbidden", "Content-Type: text/plain"); rErr == nil {
+				defer resp.Release()
+				_ = args.PutResponse(resp)
+			}
+		}
+	}
+
+	if ok := chromium.Embed(hwnd); !ok {
+		return fmt.Errorf("failed to embed WebView2 runtime")
+	}
+
+	// Apply maximum WebView2 hardening settings.
+	chromium.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny)
+	chromium.SetBackgroundColour(6, 9, 15, 255) // #06090f
+	if settings, err := chromium.GetSettings(); err == nil && settings != nil {
+		_ = settings.PutIsScriptEnabled(true)
+		_ = settings.PutIsWebMessageEnabled(true)
+		_ = settings.PutAreDefaultScriptDialogsEnabled(false)
+		_ = settings.PutIsStatusBarEnabled(false)
+		_ = settings.PutAreDevToolsEnabled(opts.DevToolsEnabled)
+		_ = settings.PutAreDefaultContextMenusEnabled(opts.DevToolsEnabled)
+		_ = settings.PutAreHostObjectsAllowed(false)
+		_ = settings.PutIsZoomControlEnabled(false)
+		_ = settings.PutIsBuiltInErrorPageEnabled(false)
+	}
+	chromium.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	chromium.Resize()
+	chromium.NavigateToString(html)
+	_ = chromium.Show()
+
+	// Subscribe to batched 120ms store deltas.
+	opts.Store.SetDeltaCallback(func(delta model.DeltaBatch) {
+		h.pushEnvelope(ipcEnvelope{
+			Type:    "delta",
+			Payload: delta,
+		})
+	})
+
+	// Standard Win32 STA message pump.
+	var msg msgStruct
+	for {
+		r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		_, _, _ = procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		_, _, _ = procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+	}
+	chromium.ShuttingDown()
+	return nil
+}
+
+func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	switch message {
+	case wmSize:
+		if activeHost != nil && activeHost.chromium != nil {
+			activeHost.chromium.Resize()
+		}
+		return 0
+	case wmMove, wmMoving:
+		if activeHost != nil && activeHost.chromium != nil {
+			_ = activeHost.chromium.NotifyParentWindowPositionChanged()
+		}
+	case wmGetMinMaxInfo:
+		if lParam != 0 {
+			var mmi minMaxInfo
+			_, _, _ = procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&mmi)), lParam, unsafe.Sizeof(mmi))
+			mmi.ptMinTrackSize.x = 1040
+			mmi.ptMinTrackSize.y = 660
+			_, _, _ = procRtlMoveMemory.Call(lParam, uintptr(unsafe.Pointer(&mmi)), unsafe.Sizeof(mmi))
+			return 0
+		}
+	case wmAppPush:
+		if activeHost != nil {
+			activeHost.drainPushQueue()
+		}
+		return 0
+	case wmDestroy:
+		_, _, _ = procPostQuitMessage.Call(0)
+		return 0
+	}
+	r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+	return r
+}
+
+func (h *hostState) pushEnvelope(env ipcEnvelope) {
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return
+	}
+	h.pushMu.Lock()
+	if !h.ready && env.Type == "delta" {
+		h.pushMu.Unlock()
+		return
+	}
+	h.pushQueue = append(h.pushQueue, string(raw))
+	if len(h.pushQueue) > 200 {
+		h.pushQueue = h.pushQueue[len(h.pushQueue)-200:]
+	}
+	h.pushMu.Unlock()
+	_, _, _ = procPostMessageW.Call(h.hwnd, wmAppPush, 0, 0)
+}
+
+func (h *hostState) drainPushQueue() {
+	h.pushMu.Lock()
+	if len(h.pushQueue) == 0 {
+		h.pushMu.Unlock()
+		return
+	}
+	batch := append([]string(nil), h.pushQueue...)
+	h.pushQueue = h.pushQueue[:0]
+	h.pushMu.Unlock()
+
+	if h.webview == nil {
+		return
+	}
+	for _, msg := range batch {
+		_ = h.webview.PostWebMessageAsString(msg)
+	}
+}
+
+func (h *hostState) handleIPC(raw string) {
+	var req ipcRequest
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		return
+	}
+	reply := func(ok bool, payload any, errMsg string) {
+		env := ipcEnvelope{
+			Type:    "response",
+			ID:      req.ID,
+			OK:      ok,
+			Error:   errMsg,
+			Payload: payload,
+		}
+		if b, err := json.Marshal(env); err == nil && h.webview != nil {
+			_ = h.webview.PostWebMessageAsString(string(b))
+		}
+	}
+
+	switch req.Method {
+	case "bootstrap":
+		h.pushMu.Lock()
+		h.ready = true
+		h.pushMu.Unlock()
+		reply(true, map[string]any{
+			"sessions":     h.store.Sessions(),
+			"events":       h.store.QueryEvents(model.EventFilter{Limit: 250}, true),
+			"counts":       h.store.Counts(),
+			"processes":    h.store.Processes(),
+			"commands":     h.store.TopCommands(100),
+			"sources":      h.store.Sources(),
+			"sparkline":    h.store.Sparkline(),
+			"posture":      h.store.Posture(),
+			"total_stored": h.store.TotalStored(),
+		}, "")
+
+	case "queryEvents":
+		var f model.EventFilter
+		_ = json.Unmarshal(req.Payload, &f)
+		reply(true, map[string]any{
+			"events":       h.store.QueryEvents(f, true),
+			"counts":       h.store.Counts(),
+			"total_stored": h.store.TotalStored(),
+		}, "")
+
+	case "getEventDetail":
+		var p struct {
+			ID uint64 `json:"id"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid event id")
+			return
+		}
+		ev, ok := h.store.GetEventByID(p.ID)
+		if !ok {
+			reply(false, nil, "event not found in ring buffer")
+			return
+		}
+		reply(true, ev, "")
+
+	case "getProcesses":
+		reply(true, map[string]any{
+			"processes": h.store.Processes(),
+			"commands":  h.store.TopCommands(120),
+		}, "")
+
+	case "getSecurityMatrix":
+		reply(true, map[string]any{
+			"posture": h.store.Posture(),
+			"flagged": h.store.QueryEvents(model.EventFilter{MinRisk: model.RiskWarn, Limit: 200}, true),
+		}, "")
+
+	case "getSources":
+		reply(true, map[string]any{
+			"sources": h.store.Sources(),
+		}, "")
+
+	case "addCustomSource":
+		var p struct {
+			Name      string `json:"name"`
+			AgentType string `json:"agent_type"`
+			Path      string `json:"path"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid source payload")
+			return
+		}
+		if h.adapters == nil {
+			reply(false, nil, "adapter manager unavailable")
+			return
+		}
+		src, err := h.adapters.AddCustomSource(p.Name, p.AgentType, p.Path)
+		if err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"added": src, "sources": h.store.Sources()}, "")
+
+	case "removeCustomSource":
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid source id")
+			return
+		}
+		if err := h.adapters.RemoveCustomSource(p.ID); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"sources": h.store.Sources()}, "")
+
+	case "exportReport":
+		var p struct {
+			Format    string `json:"format"`
+			SessionID string `json:"session_id"`
+			AlertsOnly bool  `json:"alerts_only"`
+		}
+		_ = json.Unmarshal(req.Payload, &p)
+		filter := model.EventFilter{SessionID: p.SessionID, Limit: 500}
+		if p.AlertsOnly {
+			filter.MinRisk = model.RiskWarn
+		}
+		path, err := export.WriteReport(p.Format, export.ReportPayload{
+			GeneratedAt: time.Now().UTC().Format(time.RFC3339),
+			Posture:     h.store.Posture(),
+			Counts:      h.store.Counts(),
+			Sessions:    h.store.Sessions(),
+			Events:      h.store.QueryEvents(filter, false),
+		})
+		if err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"path": path}, "")
+
+	case "copyText":
+		var p struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid clipboard payload")
+			return
+		}
+		if err := copyToClipboard(h.hwnd, p.Text); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"copied": true}, "")
+
+	default:
+		reply(false, nil, "unknown IPC method")
+	}
+}
+
+func copyToClipboard(hwnd uintptr, text string) error {
+	utf16, err := windows.UTF16FromString(text)
+	if err != nil {
+		return err
+	}
+	byteLen := uintptr(len(utf16) * 2)
+	if r, _, _ := procOpenClipboard.Call(hwnd); r == 0 {
+		return fmt.Errorf("clipboard busy")
+	}
+	defer procCloseClipboard.Call()
+	_, _, _ = procEmptyClipboard.Call()
+
+	hMem, _, _ := procGlobalAlloc.Call(gmemMoveable, byteLen)
+	if hMem == 0 {
+		return fmt.Errorf("GlobalAlloc failed")
+	}
+	ptr, _, _ := procGlobalLock.Call(hMem)
+	if ptr == 0 {
+		return fmt.Errorf("GlobalLock failed")
+	}
+	_, _, _ = procRtlMoveMemory.Call(ptr, uintptr(unsafe.Pointer(&utf16[0])), byteLen)
+	_, _, _ = procGlobalUnlock.Call(hMem)
+
+	if r, _, _ := procSetClipboardData.Call(cfUnicodeText, hMem); r == 0 {
+		return fmt.Errorf("SetClipboardData failed")
+	}
+	return nil
+}

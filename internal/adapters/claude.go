@@ -1,0 +1,245 @@
+package adapters
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/agentstalker/internal/security"
+)
+
+// ClaudeAdapter auto-detects and tails %USERPROFILE%\.claude\projects\**\*.jsonl.
+// Built primarily for open-source users running Claude Code alongside other agents.
+type ClaudeAdapter struct {
+	rootDir  string
+	projDir  string
+	emit     EmitFunc
+	upsert   UpsertSessionFunc
+	status   StatusFunc
+
+	mu      sync.Mutex
+	offsets map[string]int64
+	bytes   int64
+	events  int64
+}
+
+func NewClaudeAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *ClaudeAdapter {
+	root := filepath.Join(home, ".claude")
+	return &ClaudeAdapter{
+		rootDir: root,
+		projDir: filepath.Join(root, "projects"),
+		emit:    emit,
+		upsert:  upsert,
+		status:  status,
+		offsets: make(map[string]int64),
+	}
+}
+
+func (c *ClaudeAdapter) ID() string   { return "builtin-claude" }
+func (c *ClaudeAdapter) Name() string { return "Claude Code" }
+func (c *ClaudeAdapter) Path() string { return c.rootDir }
+
+func (c *ClaudeAdapter) Run(ctx context.Context) {
+	c.ScanOnce()
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			c.scan(false)
+			c.reportStatus()
+		}
+	}
+}
+
+func (c *ClaudeAdapter) ScanOnce() {
+	c.scan(true)
+	c.reportStatus()
+}
+
+func (c *ClaudeAdapter) scan(initial bool) {
+	if _, err := os.Stat(c.projDir); err != nil {
+		return
+	}
+	type cand struct {
+		path string
+		mod  time.Time
+	}
+	var cands []cand
+	_ = filepath.WalkDir(c.projDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".jsonl") {
+			if info, err := d.Info(); err == nil {
+				cands = append(cands, cand{path: path, mod: info.ModTime()})
+			}
+		}
+		return nil
+	})
+	sort.Slice(cands, func(i, j int) bool { return cands[i].mod.After(cands[j].mod) })
+	if len(cands) > 15 {
+		cands = cands[:15]
+	}
+
+	for _, f := range cands {
+		c.mu.Lock()
+		off := c.offsets[f.path]
+		c.mu.Unlock()
+		tail := int64(0)
+		if initial && off == 0 {
+			tail = security.InitialTailBytes
+		}
+		lines, newOff, _, err := security.ReadLinesFrom(f.path, off, tail)
+		if err != nil || (newOff == off && len(lines) == 0) {
+			continue
+		}
+		delta := newOff - off
+		if delta < 0 {
+			delta = newOff
+		}
+		c.mu.Lock()
+		c.offsets[f.path] = newOff
+		c.bytes += delta
+		c.mu.Unlock()
+		sessID := strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
+		ws := filepath.Base(filepath.Dir(f.path))
+		for _, line := range lines {
+			c.parseLine(sessID, ws, f.path, line)
+		}
+	}
+}
+
+func (c *ClaudeAdapter) parseLine(sessID, ws, path, raw string) {
+	var rec struct {
+		Timestamp string `json:"timestamp"`
+		Type      string `json:"type"`
+		Message   struct {
+			Model   string `json:"model"`
+			Content []struct {
+				Type     string          `json:"type"`
+				Text     string          `json:"text"`
+				Thinking string          `json:"thinking"`
+				Name     string          `json:"name"`
+				Input    json.RawMessage `json:"input"`
+				Content  json.RawMessage `json:"content"`
+			} `json:"content"`
+			Usage struct {
+				InputTokens     int64 `json:"input_tokens"`
+				CacheReadTokens int64 `json:"cache_read_input_tokens"`
+				OutputTokens    int64 `json:"output_tokens"`
+			} `json:"usage"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return
+	}
+	ts := normalizeTS(rec.Timestamp)
+	title := "Claude " + sessID
+	if len(sessID) > 8 {
+		title = "Claude " + sessID[:8]
+	}
+
+	emitOne := func(ev model.Event) {
+		ev.Timestamp = ts
+		ev.AgentType = "claude"
+		ev.SessionID = sessID
+		ev.SessionTitle = title
+		ev.Workspace = ws
+		ev.Model = rec.Message.Model
+		ev.SourcePath = path
+		c.emit(ev)
+		c.mu.Lock()
+		c.events++
+		c.mu.Unlock()
+	}
+
+	for _, blk := range rec.Message.Content {
+		switch blk.Type {
+		case "thinking":
+			if blk.Thinking != "" {
+				emitOne(model.Event{
+					Kind:            model.KindThinking,
+					Title:           "Thinking: " + clipLine(blk.Thinking, 92),
+					Body:            blk.Thinking,
+					InputTokens:     rec.Message.Usage.InputTokens,
+					CacheReadTokens: rec.Message.Usage.CacheReadTokens,
+					OutputTokens:    rec.Message.Usage.OutputTokens,
+				})
+			}
+		case "tool_use":
+			argsStr := string(blk.Input)
+			var m map[string]any
+			_ = json.Unmarshal(blk.Input, &m)
+			kind := model.KindAction
+			cmd := ""
+			if strings.EqualFold(blk.Name, "Bash") || strings.EqualFold(blk.Name, "PowerShell") {
+				kind = model.KindExec
+				if v, ok := m["command"].(string); ok {
+					cmd = v
+				}
+			}
+			emitOne(model.Event{
+				Kind:     kind,
+				ToolName: blk.Name,
+				Title:    blk.Name + "  " + clipLine(cmd+summarizeArgs(blk.Name, m), 78),
+				Command:  cmd,
+				ArgsJSON: argsStr,
+			})
+		case "tool_result":
+			txt := rawMessageToText(blk.Content)
+			if txt != "" {
+				emitOne(model.Event{
+					Kind:  model.KindLog,
+					Title: clipLine(txt, 96),
+					Body:  txt,
+				})
+			}
+		case "text":
+			if blk.Text != "" {
+				emitOne(model.Event{
+					Kind:  model.KindResponse,
+					Title: clipLine(blk.Text, 96),
+					Body:  blk.Text,
+				})
+			}
+		}
+	}
+}
+
+func (c *ClaudeAdapter) reportStatus() {
+	c.mu.Lock()
+	files := len(c.offsets)
+	bytes := c.bytes
+	events := c.events
+	c.mu.Unlock()
+	st := "missing"
+	if _, err := os.Stat(c.rootDir); err == nil {
+		if files > 0 {
+			st = "watching"
+		} else {
+			st = "idle"
+		}
+	}
+	c.status(model.SourceStatus{
+		ID:            c.ID(),
+		Name:          c.Name(),
+		AgentType:     "claude",
+		Path:          c.rootDir,
+		Enabled:       true,
+		Status:        st,
+		FilesTracked:  files,
+		BytesRead:     bytes,
+		EventsEmitted: events,
+		Custom:        false,
+	})
+}

@@ -1,0 +1,81 @@
+# AgentStalker
+
+**Zero-token, air-gapped, pure-Go surveillance HUD for your local AI agents.**
+
+Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, and custom agents — in a single native desktop window with **0 open TCP/UDP ports**, **0 LLM tokens spent**, and **no Electron / Node / Python bloat**.
+
+> *"I care about security, but reading raw agent logs all day is counterproductive."* — Meet **AgentStalker**.
+
+---
+
+## Why AgentStalker Is More Secure Than Commercial Desktop Dashboards
+
+| Security Control | Typical Electron / Localhost Dashboard | **AgentStalker** |
+| :--- | :--- | :--- |
+| **Network Surface** | Opens `127.0.0.1:PORT` HTTP/WebSocket server (vulnerable to CSRF, DNS rebinding, local probing) | **0 listening TCP/UDP ports** — UI loads from embedded memory via WebView2 `NavigateToString` |
+| **IPC Channel** | HTTP JSON API / unauthenticated local sockets | **In-process native WebView2 COM WebMessage** |
+| **Outbound Requests** | CDNs, Google Fonts, telemetry, auto-updaters | **Hard-blocked at WebView2 layer (`403 Forbidden`)** + `connect-src 'none'` |
+| **Content Security Policy** | Missing or `'unsafe-inline'` | **Runtime SHA-256 CSP hashes** computed over exact embedded CSS & JS |
+| **XSS Protection** | Markdown / HTML renderers over untrusted agent output | **Zero `innerHTML` anywhere** — pure DOM `createElement()` + `.textContent` |
+| **Secret Handling** | Displays raw tokens in logs & crash dumps | **Mandatory in-memory redaction** before ring buffer, IPC, or disk export (`[REDACTED:<TYPE>]`) |
+| **Binary Loading** | Reflective in-memory DLL loaders (`go-winloader`) that trip AV | **Pure-Go (`CGO_ENABLED=0`) native loader** directly using Microsoft's signed WebView2 Runtime |
+| **LLM Cost** | "AI log summarizer" burning tokens | **0 tokens** — 100% deterministic Go rules & regex engine |
+| **Process Enumeration** | Spawns `powershell.exe` / `wmic` / `cmd.exe` | **Native Win32 `CreateToolhelp32Snapshot`** (zero shell spawning) |
+| **File Access** | Read/write or broad watchers | **Strictly read-only** (`os.O_RDONLY`, SQLite `mode=ro&query_only=ON`) |
+
+---
+
+## Supported Agents Out of the Box
+
+| Agent | Default Local Path | Captured Telemetry |
+| :--- | :--- | :--- |
+| **Antigravity** | `~/.gemini/antigravity/` | Full `thinking` traces, `tool_calls`, `run_command` shell execs, `exit_code`, subagent trees, token counts, SQLite titles |
+| **Codex** | `~/.codex/` | Reasoning traces, function/custom tool calls, outputs, token usage checkpoints |
+| **Claude Code** | `~/.claude/projects/` | Thinking blocks, `Bash` / `PowerShell` / tool calls, tool results, token usage |
+| **GrokBot** | `~/.grokbot/local-exec-daemon.log` | Daemon connection state, permission denials, execution errors |
+| **Custom Agents** | Configured in **Sources & Plugins** | Any local `*.jsonl` or `*.log` file, directory, or glob |
+
+---
+
+## Quick Start (Build from Source)
+
+Requires **Go 1.22+** on Windows 10/11 (Edge WebView2 Runtime is preinstalled on Windows 11).
+
+```powershell
+# Run unit tests & static checks
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go test -v ./...
+
+# Build stripped single-binary native GUI app
+.\build.ps1
+
+# Launch live against your local agents
+.\dist\agentstalker.exe
+
+# Or test-drive with realistic synthetic demo data (no agents required)
+.\dist\agentstalker.exe --demo
+```
+
+### Headless Self-Check (Great for CI)
+```powershell
+go run ./cmd/agentstalker --self-check
+```
+
+---
+
+## Keyboard Shortcuts
+
+- `1` / `2` / `3` / `4` — Switch between **Live Feed**, **Executables & Radar**, **Security Matrix**, and **Sources & Plugins**
+- `Ctrl+K` — Open the **Command Palette**
+- `Esc` — Close active modal
+
+---
+
+## Documentation
+
+- [Security Architecture & Threat Model](docs/SECURITY_ARCHITECTURE.md)
+- [Vulnerability Disclosure Policy](SECURITY.md)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

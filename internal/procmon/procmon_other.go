@@ -1,0 +1,18 @@
+//go:build !windows
+
+package procmon
+
+import "github.com/brandofsacrifice/agentstalker/internal/model"
+
+type Monitor struct{}
+
+func New(onUpdate func([]model.ProcessInfo), onSpawn func(model.ProcessInfo, string)) *Monitor {
+	return &Monitor{}
+}
+
+func (m *Monitor) Start() {}
+func (m *Monitor) Stop()  {}
+
+func Snapshot() ([]model.ProcessInfo, error) {
+	return nil, nil
+}
