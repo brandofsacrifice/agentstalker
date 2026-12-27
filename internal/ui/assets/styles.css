@@ -858,3 +858,33 @@ html, body {
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 9, 15, 0.85));
 }
 .inbox-zero-title { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--emerald); letter-spacing: 0.04em; }
+
+/* v0.11.0 2050 HUD Innovations */
+.posture-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 9px; border-radius: 999px; cursor: pointer;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em;
+  border: 1px solid rgba(52, 211, 153, 0.4); background: rgba(16, 185, 129, 0.1);
+  color: var(--emerald); transition: all 0.2s ease; white-space: nowrap;
+}
+.posture-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+.posture-badge.nominal { color: var(--emerald); border-color: rgba(52, 211, 153, 0.42); background: rgba(16, 185, 129, 0.1); }
+.posture-badge.elevated { color: var(--amber); border-color: rgba(251, 191, 36, 0.48); background: rgba(251, 191, 36, 0.12); }
+.posture-badge.threat { color: var(--crimson); border-color: rgba(244, 63, 94, 0.65); background: rgba(244, 63, 94, 0.16); animation: posturePulse 1.6s ease-in-out infinite; }
+@keyframes posturePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.45); }
+  50% { box-shadow: 0 0 12px 2px rgba(244, 63, 94, 0.22); }
+}
+.rpill-triaged { color: var(--text-muted); border-color: rgba(52, 211, 153, 0.22); }
+.rpill-triaged.active { color: var(--emerald); border-color: rgba(52, 211, 153, 0.55); background: rgba(52, 211, 153, 0.14); }
+.ev-wrap.triaged { opacity: 0.62; border-left-color: rgba(52, 211, 153, 0.5) !important; }
+.replay-controls { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+.replay-btn {
+  padding: 2px 7px; border-radius: 4px; cursor: pointer;
+  font-family: var(--font-mono); font-size: 9px; font-weight: 700;
+  border: 1px solid rgba(34, 211, 238, 0.4); background: rgba(34, 211, 238, 0.1);
+  color: var(--cyan); transition: all 0.15s ease;
+}
+.replay-btn:hover { background: rgba(34, 211, 238, 0.22); }
+.replay-btn.playing { border-color: rgba(251, 191, 36, 0.55); background: rgba(251, 191, 36, 0.16); color: var(--amber); }
+.scrub-tick.playing { transform: scaleY(1.65) scaleX(1.35); background: #fff !important; box-shadow: 0 0 8px #22d3ee; z-index: 2; }

@@ -61,6 +61,11 @@
     sessionDNA: null,
     streamMode: 'stream', // stream | causal
     watchRules: [],
+    showTriaged: false,
+    replayTimer: null,
+    replayIndex: -1,
+    replaySpeed: 1,
+    suppressNextSyncToast: false,
   };
 
   let rpcSeq = 1;
@@ -288,6 +293,23 @@
     $('rc-high').textContent = fmtNum(allSev.high || 0);
     $('rc-warn').textContent = fmtNum(allSev.warn || 0);
 
+    // 2050 DEFCON Threat Posture Badge
+    const postureBtn = $('btn-posture');
+    const postureLbl = $('posture-label');
+    if (postureBtn && postureLbl) {
+      postureBtn.classList.remove('nominal', 'elevated', 'threat');
+      if ((sSev.critical || 0) > 0) {
+        postureBtn.classList.add('threat');
+        postureLbl.textContent = 'THREAT ACTIVE';
+      } else if (redTotal > 0 || (sSev.high || 0) > 0 || (sSev.warn || 0) > 0) {
+        postureBtn.classList.add('elevated');
+        postureLbl.textContent = 'ELEVATED';
+      } else {
+        postureBtn.classList.add('nominal');
+        postureLbl.textContent = 'NOMINAL';
+      }
+    }
+
     const badge = $('nav-alert-badge');
     if (secHiCrit > 0) {
       badge.textContent = String(secHiCrit);
@@ -419,7 +441,8 @@
     const frag = document.createDocumentFragment();
     for (const ev of state.events) {
       const expanded = state.expandedEventIds.has(ev.id);
-      const wrap = el('div', 'ev-wrap kind-' + ev.kind + ' risk-' + (ev.risk_level || 'info') + (state.selectedEventId === ev.id ? ' selected' : ''));
+      const isTriaged = !!ev.triage_status;
+      const wrap = el('div', 'ev-wrap kind-' + ev.kind + ' risk-' + (ev.risk_level || 'info') + (state.selectedEventId === ev.id ? ' selected' : '') + (isTriaged ? ' triaged' : ''));
       const row = el('div', 'ev-row');
 
       const expBtn = el('button', 'ev-expand-btn', expanded ? '▾' : '▸');
@@ -453,7 +476,11 @@
         badges.appendChild(el('span', 'mini-pill ' + (ev.exit_code === 0 ? 'pill-emerald' : 'pill-warn'), 'exit ' + ev.exit_code));
       }
       if (ev.risk_level && ev.risk_level !== 'info') {
-        badges.appendChild(el('span', 'mini-pill pill-' + ev.risk_level, ev.risk_level.toUpperCase()));
+        if (ev.triage_status) {
+          badges.appendChild(el('span', 'mini-pill pill-emerald', '✓ TRIAGED'));
+        } else {
+          badges.appendChild(el('span', 'mini-pill pill-' + ev.risk_level, ev.risk_level.toUpperCase()));
+        }
       }
       row.appendChild(badges);
 
@@ -917,6 +944,29 @@
       }
     });
 
+    // 2050 rotating translucent radar sweep cone around Host Core
+    const sweepAng = t * 0.45;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(sweepAng);
+    const sweepR = minDim * 0.455;
+    const sweepGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, sweepR);
+    sweepGrad.addColorStop(0, 'rgba(34,211,238,0.16)');
+    sweepGrad.addColorStop(1, 'rgba(34,211,238,0.01)');
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, sweepR, -0.42, 0);
+    ctx.closePath();
+    ctx.fillStyle = sweepGrad;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(34,211,238,0.32)';
+    ctx.lineWidth = 1.1;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(sweepR, 0);
+    ctx.stroke();
+    ctx.restore();
+
     // Rotating orbital shield ring around Host Core
     ctx.save();
     ctx.translate(cx, cy);
@@ -942,6 +992,18 @@
       const hi = !focusId || neighbors.has(n.id);
       const col = nodeColor(n);
       ctx.globalAlpha = hi ? 1 : 0.16;
+
+      // Sonar pulse ring for critical or secret nodes
+      if (n.risk_level === 'critical' || n.has_secrets) {
+        const phase = (t * 0.85 + (p.x * 0.01)) % 1;
+        ctx.beginPath();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = (hi ? 1 : 0.16) * (1 - phase) * 0.6;
+        ctx.lineWidth = 1.4;
+        ctx.arc(p.x, p.y, p.r + phase * 26, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = hi ? 1 : 0.16;
+      }
 
       // Ambient halo
       if (n.kind === 'host' || n.kind === 'runtime' || n.risk_level === 'critical' || n.id === focusId) {
@@ -978,6 +1040,13 @@
     }
 
     ctx.restore();
+    // Subtle top-left telemetry overlay in screen space
+    const sSev = secSev();
+    const openRisks = (sSev.critical || 0) + (sSev.high || 0) + (sSev.warn || 0);
+    ctx.font = '600 9.5px "Cascadia Code", monospace';
+    ctx.fillStyle = 'rgba(148,163,184,0.72)';
+    ctx.textAlign = 'left';
+    ctx.fillText('OPEN RISKS: ' + openRisks + '  ·  MODE: ' + (state.neuralRiskOnly ? 'RISK ISOLATION' : 'FULL MESH') + '  ·  ZOOM: ' + Math.round(state.neuralZoom * 100) + '%', 14, 52);
     neuralRAF = requestAnimationFrame(drawNeuralFrame);
   }
 
@@ -1954,7 +2023,22 @@
     if (beforeID) f.before_id = beforeID;
     if (state.activeKind !== 'ALL') f.kinds = [state.activeKind];
     if (state.activeExactRisk) f.exact_risk = state.activeExactRisk;
+    if (state.showTriaged) f.include_resolved = true;
     return f;
+  }
+
+  function stopReplay() {
+    if (state.replayTimer) {
+      clearInterval(state.replayTimer);
+      state.replayTimer = null;
+    }
+    state.replayIndex = -1;
+    document.querySelectorAll('.scrub-tick.playing').forEach((n) => n.classList.remove('playing'));
+    const btn = $('btn-replay-toggle');
+    if (btn) {
+      btn.textContent = '▶ REPLAY';
+      btn.classList.remove('playing');
+    }
   }
 
   function syncFilterButtons() {
@@ -1964,6 +2048,7 @@
 
   // ---- Session DNA & Time-Travel Scrubber (2030 Innovation #2) ----
   async function loadSessionDNA(sessionID) {
+    stopReplay();
     const bar = $('dna-bar');
     if (!sessionID) {
       state.sessionDNA = null;
@@ -2036,11 +2121,19 @@
     meta.appendChild(strip);
     bar.appendChild(meta);
 
-    // Interactive Time-Travel Scrubber
+    // Interactive Time-Travel Scrubber + 2050 Flight Recorder Replay
     const scrubWrap = el('div', 'scrubber-wrap');
-    const hint = el('div', 'scrubber-hint', 'TIME-TRAVEL SCRUBBER · ' + (dna.ticks || []).length + ' checkpoints — click any tick');
+    const replayRow = el('div', 'replay-controls');
+    const replayBtn = el('button', 'replay-btn', '▶ REPLAY');
+    replayBtn.id = 'btn-replay-toggle';
+    replayBtn.type = 'button';
+    const spdBtn = el('button', 'replay-btn', state.replaySpeed + 'x');
+    spdBtn.type = 'button';
+    const hint = el('div', 'scrubber-hint', 'FLIGHT RECORDER · ' + (dna.ticks || []).length + ' checkpoints — click any tick or REPLAY');
     const track = el('div', 'scrubber-track');
-    for (const tk of dna.ticks || []) {
+    const tickButtons = [];
+    const ticks = dna.ticks || [];
+    for (const tk of ticks) {
       const btn = el('button', 'scrub-tick t-' + tk.kind + ' r-' + (tk.risk_level || 'info'));
       btn.type = 'button';
       btn.title = fmtTime(tk.timestamp) + ' · ' + tk.kind + ' · ' + tk.title;
@@ -2048,16 +2141,57 @@
         hint.textContent = fmtTime(tk.timestamp) + ' [Step ' + tk.step_index + '] ' + tk.kind + ': ' + tk.title;
       });
       btn.addEventListener('click', () => {
+        stopReplay();
         selectEvent(tk.event_id);
         showToast('Time-traveled to step ' + tk.step_index + ' (' + fmtTime(tk.timestamp) + ')');
       });
+      tickButtons.push(btn);
       track.appendChild(btn);
     }
-    track.addEventListener('mouseleave', () => {
-      hint.textContent = dna.loop_warning ? ('⚠ ' + dna.loop_warning) : ('TIME-TRAVEL SCRUBBER · ' + (dna.ticks || []).length + ' checkpoints');
+    const startReplayLoop = () => {
+      if (!ticks.length) return;
+      stopReplay();
+      state.replayIndex = 0;
+      replayBtn.textContent = '❚❚ STOP';
+      replayBtn.classList.add('playing');
+      const stepFrame = () => {
+        if (state.replayIndex >= ticks.length || state.view !== 'feed') {
+          stopReplay();
+          hint.textContent = 'FLIGHT RECORDER · Replay complete (' + ticks.length + ' checkpoints)';
+          return;
+        }
+        tickButtons.forEach((b, i) => b.classList.toggle('playing', i === state.replayIndex));
+        const tk = ticks[state.replayIndex];
+        hint.textContent = 'REPLAY ' + (state.replayIndex + 1) + '/' + ticks.length + ' · ' + fmtTime(tk.timestamp) + ' ' + tk.kind + ': ' + tk.title;
+        selectEvent(tk.event_id);
+        state.replayIndex++;
+      };
+      stepFrame();
+      state.replayTimer = setInterval(stepFrame, Math.max(250, Math.floor(1200 / state.replaySpeed)));
+    };
+    replayBtn.addEventListener('click', () => {
+      if (state.replayTimer) stopReplay();
+      else startReplayLoop();
     });
+    spdBtn.addEventListener('click', () => {
+      state.replaySpeed = state.replaySpeed === 1 ? 2 : state.replaySpeed === 2 ? 4 : 1;
+      spdBtn.textContent = state.replaySpeed + 'x';
+      if (state.replayTimer) {
+        const cur = Math.max(0, state.replayIndex - 1);
+        clearInterval(state.replayTimer);
+        state.replayIndex = cur;
+        startReplayLoop();
+      }
+    });
+    track.addEventListener('mouseleave', () => {
+      if (state.replayTimer) return;
+      hint.textContent = dna.loop_warning ? ('⚠ ' + dna.loop_warning) : ('FLIGHT RECORDER · ' + ticks.length + ' checkpoints');
+    });
+    replayRow.appendChild(replayBtn);
+    replayRow.appendChild(spdBtn);
+    replayRow.appendChild(hint);
+    scrubWrap.appendChild(replayRow);
     scrubWrap.appendChild(track);
-    scrubWrap.appendChild(hint);
     bar.appendChild(scrubWrap);
   }
 
@@ -2090,6 +2224,7 @@
 
   async function resolveFindingAction(payload) {
     try {
+      state.suppressNextSyncToast = true;
       const res = await rpc('resolveFinding', payload);
       state.posture = res.posture || state.posture;
       state.resolutions = res.resolutions || [];
@@ -2158,6 +2293,14 @@
     if (state.view === 'security' && (nextResolved !== prevResolved || nextSecSum !== prevSecSum || nextRed !== prevRed)) {
       loadSecurityMatrix();
     }
+    if (nextResolved !== prevResolved) {
+      if (state.suppressNextSyncToast) {
+        state.suppressNextSyncToast = false;
+      } else {
+        showToast('Synced triage.json — ' + nextResolved + ' finding(s) resolved');
+      }
+      if (state.view === 'feed' && state.activeExactRisk) refreshQuery(false);
+    }
 
     if (delta.events && delta.events.length && state.liveTail) {
       const matching = [];
@@ -2173,6 +2316,7 @@
   }
 
   async function switchView(name) {
+    if (name !== 'feed') stopReplay();
     state.view = name;
     document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
@@ -2336,6 +2480,18 @@
       state.secDomain = 'security';
       state.secExactRisk = '';
       switchView('security');
+    });
+    const postureBtn = $('btn-posture');
+    if (postureBtn) postureBtn.addEventListener('click', () => {
+      state.secDomain = 'security';
+      state.secExactRisk = '';
+      switchView('security');
+    });
+    const triagedBtn = $('btn-show-triaged');
+    if (triagedBtn) triagedBtn.addEventListener('click', () => {
+      state.showTriaged = !state.showTriaged;
+      triagedBtn.classList.toggle('active', state.showTriaged);
+      refreshQuery(false);
     });
     $('kpi-btn-secrets').addEventListener('click', async () => {
       await switchView('security');

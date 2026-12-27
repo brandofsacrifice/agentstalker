@@ -72,6 +72,10 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="btn-posture" class="posture-badge nominal" type="button" title="Live Threat Posture — click to open Security Matrix">
+          <span class="posture-dot"></span>
+          <span id="posture-label">NOMINAL</span>
+        </button>
         <button id="btn-airgap" class="airgap-seal" type="button" title="View live cryptographic security self-audit">
           <span class="seal-dot"></span>
           <span>AIR-GAPPED · 0 PORTS</span>
@@ -130,6 +134,7 @@
                 <button class="rpill rpill-critical" data-risk="critical" type="button">CRIT <span class="fcount" id="rc-crit">0</span></button>
                 <button class="rpill rpill-high" data-risk="high" type="button">HIGH <span class="fcount" id="rc-high">0</span></button>
                 <button class="rpill rpill-warn" data-risk="warn" type="button">WARN <span class="fcount" id="rc-warn">0</span></button>
+                <button id="btn-show-triaged" class="rpill rpill-triaged" type="button" title="Show or hide already-triaged events when filtering by severity">TRIAGED</button>
               </div>
             </div>
             <div class="toolbar-row">
