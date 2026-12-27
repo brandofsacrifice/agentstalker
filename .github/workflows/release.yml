@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Verify pure-Go build & tests
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Build Windows amd64 binary
+        env:
+          CGO_ENABLED: '0'
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/agentstalker.exe ./cmd/agentstalker
+
+      # Sanctioned Authenticode Code Signing (see docs/CODE_SIGNING.md)
+      # Uncomment one block once SignPath Foundation or Microsoft Artifact Signing is configured:
+      #
+      # - name: Sign with Microsoft Artifact Signing (Azure Trusted Signing)
+      #   uses: azure/trusted-signing-action@v0
+      #   with:
+      #     azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+      #     endpoint: https://eus.codesigning.azure.net/
+      #     code-signing-account-name: ${{ secrets.SIGNING_ACCOUNT }}
+      #     certificate-profile-name: ${{ secrets.SIGNING_PROFILE }}
+      #     files-folder: dist
+      #     files-folder-filter: agentstalker.exe
+      #     file-digest: SHA256
+      #     timestamp-rfc3161: http://timestamp.acs.microsoft.com
+      #     timestamp-digest: SHA256
+      #
+      # - name: Sign with SignPath Foundation (Free for public OSS)
+      #   uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: ${{ vars.SIGNPATH_ORG_ID }}
+      #     project-slug: agentstalker
+      #     signing-policy-slug: release-signing
+      #     github-artifact-id: ...
+
+      - name: Generate SHA-256 checksums
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 dist/agentstalker.exe).Hash.ToLower()
+          "$hash  agentstalker.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/agentstalker.exe
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

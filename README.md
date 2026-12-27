@@ -72,8 +72,16 @@ go run ./cmd/agentstalker --self-check
 - **Context-Aware Zero-FP Rules + Custom Watchdogs:** Separates real security findings from operational daemon retries, suppresses regex/doc/test-fixture false positives, flags loopback RPCs accurately, and lets you add custom local regex watchdog triggers (`WATCH-XXX`).
 - **Crystal-Clear Secret Shield Provenance:** Distinguishes `0 CLEAN` armed detectors from actual cleartext patterns found in source logs (masked in UI, linked to source log path, zero raw values ever stored).
 - **Per-Agent Live Resource Monitor + 5-Layer Kill Gate (`3 RADAR`):** Real Win32 CPU %, RAM, Peak RAM, threads, full exe paths, and 60s dual-trace sparklines grouped per agent family (`Antigravity`, `GrokBot`, `Codex`, etc.), plus an optional session-only **Arm → Confirm → Audit Trail** kill gate (zero Admin, zero UAC, strictly scoped to tracked user-owned agent processes).
+- **SOC Triage Inbox & `agentstalker-triage` Companion Skill (`4 SECURITY MATRIX`):** Deterministic `AS-XXXXXXXX` finding IDs, line-accurate `path:line` source provenance, persistent `triage.json` resolutions (`OPEN` / `RESOLVED` / `FALSE POSITIVE` / `ACCEPTED RISK`), live-sync **Inbox Zero** mode, and one-click **Hand Off to Agent** prompts that work seamlessly with the bundled [`.agents/skills/agentstalker-triage`](.agents/skills/agentstalker-triage/SKILL.md) skill to vault/rotate and scrub cleartext secret lines safely.
 - **Humanized Intent Cards & Pure-DOM Diff Inspector:** `READ`/`EDIT`/`WRITE`/`FIND` semantic badges, bold `$_` shell binary cards with one-click `COPY CMD`, relative timestamps, `J`/`K`/`Space`/`/` power navigation, and color-coded inline diffs for every `edit_file` action (zero `innerHTML`).
 - **100% Clickable KPIs & Branded Native `.exe` Icon:** Every top-bar counter opens a live drill-down modal (Fleet Directory, Observed Token Burn, Security Matrix, Secret Provenance, Security Self-Audit). Pure-Go procedural multi-resolution Cyber-Radar Eye icon embedded right inside `agentstalker.exe`.
+
+### Headless Triage CLI Bridge
+```powershell
+.\dist\agentstalker.exe --triage-list
+.\dist\agentstalker.exe --triage-resolve AS-1234ABCD --status accepted_risk --note "Reviewed local command"
+.\dist\agentstalker.exe --triage-reopen AS-1234ABCD
+```
 
 ## Keyboard Shortcuts
 
@@ -89,6 +97,7 @@ go run ./cmd/agentstalker --self-check
 ## Documentation
 
 - [Security Architecture & Threat Model](docs/SECURITY_ARCHITECTURE.md)
+- [Windows 11 Smart App Control & Code Signing](docs/CODE_SIGNING.md)
 - [Vulnerability Disclosure Policy](SECURITY.md)
 
 ## License
