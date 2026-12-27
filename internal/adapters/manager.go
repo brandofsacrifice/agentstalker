@@ -3,6 +3,7 @@ package adapters
 import (
 	"context"
 	"os"
+	"regexp"
 	"sync"
 
 	"github.com/brandofsacrifice/agentstalker/internal/config"
@@ -123,12 +124,64 @@ func (m *Manager) Start() {
 	go gb.Run(m.ctx)
 
 	if m.cfg != nil {
+		m.SyncWatchRules()
 		for _, src := range m.cfg.CustomSources() {
 			if src.Enabled {
 				m.startCustom(src)
 			}
 		}
 	}
+}
+
+// SyncWatchRules compiles and activates all user-defined local watchdog rules.
+func (m *Manager) SyncWatchRules() {
+	if m.cfg == nil {
+		return
+	}
+	var compiled []security.CustomWatchRule
+	for _, r := range m.cfg.WatchRules() {
+		if !r.Enabled {
+			continue
+		}
+		re, err := regexp.Compile("(?i)" + r.Pattern)
+		if err != nil {
+			continue
+		}
+		compiled = append(compiled, security.CustomWatchRule{
+			ID:       r.ID,
+			Name:     r.Name,
+			Pattern:  re,
+			Severity: model.RiskLevel(r.Severity),
+		})
+	}
+	security.SetCustomWatchRules(compiled)
+}
+
+// WatchRules returns configured user watchdog rules.
+func (m *Manager) WatchRules() []config.WatchRule {
+	if m.cfg == nil {
+		return nil
+	}
+	return m.cfg.WatchRules()
+}
+
+// AddWatchRule saves and immediately enables a custom watchdog trigger rule.
+func (m *Manager) AddWatchRule(name, pattern, severity string) (config.WatchRule, error) {
+	r, err := m.cfg.AddWatchRule(name, pattern, severity)
+	if err != nil {
+		return config.WatchRule{}, err
+	}
+	m.SyncWatchRules()
+	return r, nil
+}
+
+// RemoveWatchRule removes and disables a custom watchdog trigger rule.
+func (m *Manager) RemoveWatchRule(id string) error {
+	if err := m.cfg.RemoveWatchRule(id); err != nil {
+		return err
+	}
+	m.SyncWatchRules()
+	return nil
 }
 
 // ScanOnce runs a synchronous single pass across built-in adapters (for --self-check).

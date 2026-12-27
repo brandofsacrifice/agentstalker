@@ -4,9 +4,30 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/brandofsacrifice/agentstalker/internal/model"
 )
+
+// CustomWatchRule is a compiled user-defined local trigger rule.
+type CustomWatchRule struct {
+	ID       string
+	Name     string
+	Pattern  *regexp.Regexp
+	Severity model.RiskLevel
+}
+
+var (
+	customRulesMu sync.RWMutex
+	customRules   []CustomWatchRule
+)
+
+// SetCustomWatchRules atomically replaces active user-defined watchdog rules.
+func SetCustomWatchRules(list []CustomWatchRule) {
+	customRulesMu.Lock()
+	customRules = append([]CustomWatchRule(nil), list...)
+	customRulesMu.Unlock()
+}
 
 type riskRule struct {
 	ID          string
@@ -314,7 +335,44 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 		}
 	}
 
+	// Apply user-configured local watchdog regex rules (zero tokens).
+	if ev.Kind == model.KindExec || ev.Kind == model.KindAction || ev.Kind == model.KindLog {
+		watchTarget := ev.Command + "\n" + ev.ArgsJSON + "\n" + ev.Title
+		if ev.Kind == model.KindLog && len(ev.Body) <= 4096 {
+			watchTarget += "\n" + ev.Body
+		}
+		evaluateCustomRules(watchTarget, add)
+	}
+
 	return highest, matches
+}
+
+func evaluateCustomRules(target string, add func(model.RiskMatch)) {
+	if target == "" {
+		return
+	}
+	customRulesMu.RLock()
+	rules := customRules
+	customRulesMu.RUnlock()
+	for _, r := range rules {
+		if r.Pattern == nil {
+			continue
+		}
+		if loc := r.Pattern.FindStringIndex(target); loc != nil {
+			add(model.RiskMatch{
+				RuleID:      r.ID,
+				Category:    "Custom Watchdog",
+				Domain:      "security",
+				Confidence:  "high",
+				Severity:    r.Severity,
+				Title:       r.Name,
+				Summary:     fmt.Sprintf("Matched your custom local watchdog rule %q.", r.Name),
+				Description: "User-configured regex trigger rule.",
+				Advice:      "Review the matched text and confirm this action was authorized.",
+				Evidence:    clipEvidence(target[loc[0]:loc[1]], 120),
+			})
+		}
+	}
 }
 
 func isDocOrRuleFile(argsJSON string) bool {

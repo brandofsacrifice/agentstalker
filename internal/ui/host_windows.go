@@ -533,6 +533,39 @@ func (h *hostState) handleIPC(raw string) {
 		}
 		reply(true, map[string]any{"sources": h.store.Sources()}, "")
 
+	case "getWatchRules":
+		reply(true, map[string]any{"rules": h.adapters.WatchRules()}, "")
+
+	case "addWatchRule":
+		var p struct {
+			Name     string `json:"name"`
+			Pattern  string `json:"pattern"`
+			Severity string `json:"severity"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid watch rule payload")
+			return
+		}
+		if _, err := h.adapters.AddWatchRule(p.Name, p.Pattern, p.Severity); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"rules": h.adapters.WatchRules()}, "")
+
+	case "removeWatchRule":
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid rule id")
+			return
+		}
+		if err := h.adapters.RemoveWatchRule(p.ID); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"rules": h.adapters.WatchRules()}, "")
+
 	case "exportReport":
 		var p struct {
 			Format    string `json:"format"`

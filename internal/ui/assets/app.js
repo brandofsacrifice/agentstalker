@@ -52,6 +52,8 @@
     neuralPanX: 0,
     neuralPanY: 0,
     sessionDNA: null,
+    streamMode: 'stream', // stream | causal
+    watchRules: [],
   };
 
   let rpcSeq = 1;
@@ -322,13 +324,18 @@
     }
   }
 
-  // ---- Pure-DOM Event Stream with Inline Expand ----
+  // ---- Pure-DOM Event Stream + Mind & Hands Causal Split View ----
   function renderStream() {
     const host = $('event-stream');
     clearNode(host);
     if (!state.events.length) {
       host.appendChild(el('div', 'empty-state', 'No events match this filter yet. AgentStalker is watching silently.'));
       $('btn-load-more').classList.add('hidden');
+      return;
+    }
+
+    if (state.streamMode === 'causal') {
+      renderCausalView(host);
       return;
     }
 
@@ -385,7 +392,79 @@
         else peek.appendChild(el('div', '', 'Click row to inspect full details in the right panel.'));
         wrap.appendChild(peek);
       }
-      frag.appendChild(wrap);
+    frag.appendChild(wrap);
+    }
+    host.appendChild(frag);
+    $('btn-load-more').classList.toggle('hidden', state.events.length < 250);
+  }
+
+  function renderCausalView(host) {
+    // Group events by (session_id, step_index) pairing MIND (thinking) with HANDS (actions/exec/output).
+    const turns = new Map();
+    for (const ev of state.events) {
+      const k = ev.session_id + '|' + (ev.step_index || ev.id);
+      if (!turns.has(k)) {
+        turns.set(k, {
+          key: k,
+          session: ev.session_title || ev.session_id,
+          agent: ev.agent_type,
+          step: ev.step_index || 0,
+          ts: ev.timestamp,
+          minds: [],
+          hands: [],
+        });
+      }
+      const turn = turns.get(k);
+      if (ev.kind === 'THINKING') turn.minds.push(ev);
+      else turn.hands.push(ev);
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const t of turns.values()) {
+      const card = el('div', 'causal-card');
+      const head = el('div', 'causal-head');
+      head.appendChild(el('span', '', t.agent.toUpperCase() + ' · ' + t.session + (t.step ? ' · STEP ' + t.step : '')));
+      head.appendChild(el('span', '', fmtTime(t.ts)));
+      card.appendChild(head);
+
+      const cols = el('div', 'causal-cols');
+      const mind = el('div', 'causal-mind');
+      mind.appendChild(el('div', 'causal-label-mind', 'MIND · INTENT'));
+      if (!t.minds.length) {
+        mind.appendChild(el('div', 'pane-meta', 'No thinking trace recorded on this step.'));
+      } else {
+        for (const m of t.minds) {
+          const tb = el('div', 'causal-thought', m.body || m.title);
+          tb.addEventListener('click', () => selectEvent(m.id));
+          mind.appendChild(tb);
+        }
+      }
+      cols.appendChild(mind);
+
+      const hands = el('div', 'causal-hands');
+      hands.appendChild(el('div', 'causal-label-hands', 'HANDS · EXECUTION & OUTPUT'));
+      if (!t.hands.length) {
+        hands.appendChild(el('div', 'pane-meta', 'Thought-only turn (no tool invoked).'));
+      } else {
+        for (const h of t.hands) {
+          const b = el('button', 'causal-act-btn');
+          b.type = 'button';
+          const left = el('div', 'ev-main');
+          left.appendChild(el('div', 'ev-title', h.title || h.kind));
+          left.appendChild(el('div', 'ev-meta', h.kind + (h.tool_name ? ' · ' + h.tool_name : '')));
+          b.appendChild(left);
+          if (h.risk_level && h.risk_level !== 'info') {
+            b.appendChild(el('span', 'mini-pill pill-' + h.risk_level, h.risk_level.toUpperCase()));
+          } else {
+            b.appendChild(el('span', 'mini-pill pill-cyan', h.kind));
+          }
+          b.addEventListener('click', () => selectEvent(h.id));
+          hands.appendChild(b);
+        }
+      }
+      cols.appendChild(hands);
+      card.appendChild(cols);
+      frag.appendChild(card);
     }
     host.appendChild(frag);
     $('btn-load-more').classList.toggle('hidden', state.events.length < 250);
@@ -1353,6 +1432,39 @@
     $('modal-tokens').classList.remove('hidden');
   }
 
+  function renderWatchRules() {
+    const host = $('watch-rules-list');
+    if (!host) return;
+    clearNode(host);
+    $('watch-rules-count').textContent = String(state.watchRules.length);
+    if (!state.watchRules.length) {
+      host.appendChild(el('div', 'pane-meta', 'No custom rules yet. Example: alert whenever any agent runs git push.'));
+      return;
+    }
+    for (const r of state.watchRules) {
+      const card = el('div', 'detector-row');
+      const left = el('div', '');
+      left.appendChild(el('div', '', r.name + ' (' + r.id + ')'));
+      left.appendChild(el('div', 'pane-meta', '/' + r.pattern + '/i'));
+      card.appendChild(left);
+      const right = el('div', 'risk-btn-row');
+      right.appendChild(el('span', 'mini-pill pill-' + r.severity, r.severity.toUpperCase()));
+      const rm = el('button', 'mini-btn', 'DEL');
+      rm.type = 'button';
+      rm.addEventListener('click', async () => {
+        try {
+          const res = await rpc('removeWatchRule', { id: r.id });
+          state.watchRules = res.rules || [];
+          renderWatchRules();
+          showToast('Removed watch rule: ' + r.name);
+        } catch (err) { showToast('Error: ' + err.message); }
+      });
+      right.appendChild(rm);
+      card.appendChild(right);
+      host.appendChild(card);
+    }
+  }
+
   function renderAirgapModal() {
     const body = $('airgap-details');
     clearNode(body);
@@ -1570,6 +1682,9 @@
         const res = await rpc('getSources', {});
         state.sources = res.sources || [];
         renderSources();
+        const wr = await rpc('getWatchRules', {});
+        state.watchRules = wr.rules || [];
+        renderWatchRules();
       } catch {}
     }
   }
@@ -1743,6 +1858,42 @@
       b.classList.toggle('live', state.liveTail);
       b.classList.toggle('paused', !state.liveTail);
     });
+    $('btn-mode-stream').addEventListener('click', () => {
+      state.streamMode = 'stream';
+      $('btn-mode-stream').classList.add('active');
+      $('btn-mode-causal').classList.remove('active');
+      renderStream();
+    });
+    $('btn-mode-causal').addEventListener('click', () => {
+      state.streamMode = 'causal';
+      $('btn-mode-causal').classList.add('active');
+      $('btn-mode-stream').classList.remove('active');
+      renderStream();
+    });
+    const wf = $('add-watch-form');
+    if (wf) {
+      wf.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fb = $('wr-feedback');
+        fb.className = 'form-feedback';
+        fb.textContent = '';
+        try {
+          const res = await rpc('addWatchRule', {
+            name: $('wr-name').value.trim(),
+            pattern: $('wr-pattern').value.trim(),
+            severity: $('wr-sev').value,
+          });
+          state.watchRules = res.rules || [];
+          renderWatchRules();
+          $('wr-name').value = '';
+          $('wr-pattern').value = '';
+          fb.textContent = 'Watch rule live!';
+        } catch (err) {
+          fb.className = 'form-feedback err';
+          fb.textContent = err.message;
+        }
+      });
+    }
     $('btn-clear-filter').addEventListener('click', resetFilters);
     $('btn-load-more').addEventListener('click', () => refreshQuery(true));
     $('btn-copy-json').addEventListener('click', () => {

@@ -135,6 +135,10 @@
               <div class="search-wrap">
                 <input id="search-input" class="search-input" type="text" placeholder="Filter events, commands, tools… or /regex/" autocomplete="off" spellcheck="false">
               </div>
+              <div class="mode-switch" role="group" aria-label="Stream view mode">
+                <button id="btn-mode-stream" class="mbtn active" type="button">STREAM</button>
+                <button id="btn-mode-causal" class="mbtn" type="button" title="Pair every Thinking trace side-by-side with the resulting Tool/Exec calls">MIND &amp; HANDS</button>
+              </div>
               <button id="btn-tail" class="ctrl-btn live" type="button">● LIVE</button>
               <button id="btn-clear-filter" class="ctrl-btn" type="button" title="Reset filters">RESET</button>
             </div>
@@ -253,25 +257,58 @@
           </div>
           <div id="sources-grid" class="sources-grid"></div>
         </div>
-        <div class="panel-card add-source-card">
-          <div class="pane-header">
-            <span>+ PLUG IN CUSTOM AGENT WATCHER</span>
-            <span class="pane-meta">JSONL OR PLAIN LOG</span>
-          </div>
-          <form id="add-source-form" class="source-form">
-            <label class="form-field">
-              <span>AGENT / PROJECT NAME</span>
-              <input id="src-name" class="search-input" type="text" placeholder="e.g. ZeroArena, MuseAgent, OpenClaw" required>
-            </label>
-            <label class="form-field">
-              <span>LOCAL FILE, FOLDER, OR GLOB</span>
-              <input id="src-path" class="search-input" type="text" placeholder="e.g. C:\Users\You\MyAgent\logs\*.jsonl" required>
-            </label>
-            <div class="form-actions">
-              <button class="action-btn" type="submit">ADD WATCHER</button>
-              <span id="src-feedback" class="form-feedback"></span>
+        <div class="sources-right-col">
+          <div class="panel-card add-source-card">
+            <div class="pane-header">
+              <span>+ PLUG IN CUSTOM AGENT WATCHER</span>
+              <span class="pane-meta">JSONL OR PLAIN LOG</span>
             </div>
-          </form>
+            <form id="add-source-form" class="source-form">
+              <label class="form-field">
+                <span>AGENT / PROJECT NAME</span>
+                <input id="src-name" class="search-input" type="text" placeholder="e.g. ZeroArena, MuseAgent, OpenClaw" required>
+              </label>
+              <label class="form-field">
+                <span>LOCAL FILE, FOLDER, OR GLOB</span>
+                <input id="src-path" class="search-input" type="text" placeholder="e.g. C:\Users\You\MyAgent\logs\*.jsonl" required>
+              </label>
+              <div class="form-actions">
+                <button class="action-btn" type="submit">ADD WATCHER</button>
+                <span id="src-feedback" class="form-feedback"></span>
+              </div>
+            </form>
+          </div>
+          <div class="panel-card">
+            <div class="pane-header">
+              <span>CUSTOM WATCHDOG TRIGGERS</span>
+              <span id="watch-rules-count" class="pane-meta">0</span>
+            </div>
+            <form id="add-watch-form" class="source-form">
+              <label class="form-field">
+                <span>RULE NAME</span>
+                <input id="wr-name" class="search-input" type="text" placeholder="e.g. Alert on git push" required>
+              </label>
+              <div class="form-row-2">
+                <label class="form-field">
+                  <span>REGEX PATTERN</span>
+                  <input id="wr-pattern" class="search-input" type="text" placeholder="git\s+push" required>
+                </label>
+                <label class="form-field">
+                  <span>SEVERITY</span>
+                  <select id="wr-sev" class="search-input">
+                    <option value="warn">WARN</option>
+                    <option value="high" selected>HIGH</option>
+                    <option value="critical">CRITICAL</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button class="action-btn" type="submit">ADD RULE</button>
+                <span id="wr-feedback" class="form-feedback"></span>
+              </div>
+            </form>
+            <div id="watch-rules-list" class="scroll-pad"></div>
+          </div>
         </div>
       </section>
     </main>

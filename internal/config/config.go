@@ -19,9 +19,19 @@ type CustomSource struct {
 	Enabled   bool   `json:"enabled"`
 }
 
+// WatchRule defines a user-created local regex trigger (zero tokens).
+type WatchRule struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Pattern  string `json:"pattern"`
+	Severity string `json:"severity"` // warn | high | critical
+	Enabled  bool   `json:"enabled"`
+}
+
 // Config stores persistent local preferences for AgentStalker.
 type Config struct {
 	CustomSources []CustomSource `json:"custom_sources"`
+	WatchRules    []WatchRule    `json:"watch_rules"`
 }
 
 // Manager provides thread-safe read/write access to %APPDATA%\AgentStalker\config.json.
@@ -190,6 +200,79 @@ func (m *Manager) RemoveCustomSource(id string) error {
 	m.cfg.CustomSources = append(m.cfg.CustomSources[:idx], m.cfg.CustomSources[idx+1:]...)
 	if err := m.saveLocked(); err != nil {
 		m.cfg.CustomSources = prev
+		return err
+	}
+	return nil
+}
+
+// WatchRules returns a copy of all registered custom watchdog rules.
+func (m *Manager) WatchRules() []WatchRule {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]WatchRule, len(m.cfg.WatchRules))
+	copy(out, m.cfg.WatchRules)
+	return out
+}
+
+// AddWatchRule validates and persists a new local watchdog regex trigger rule.
+func (m *Manager) AddWatchRule(name, pattern, severity string) (WatchRule, error) {
+	cleanName := strings.TrimSpace(name)
+	if cleanName == "" {
+		return WatchRule{}, errors.New("rule name is required")
+	}
+	if len(cleanName) > 64 {
+		cleanName = cleanName[:64]
+	}
+	cleanPat := strings.TrimSpace(pattern)
+	if cleanPat == "" {
+		return WatchRule{}, errors.New("regex pattern is required")
+	}
+	if _, err := regexp.Compile("(?i)" + cleanPat); err != nil {
+		return WatchRule{}, errors.New("invalid regex: " + err.Error())
+	}
+	sev := strings.ToLower(strings.TrimSpace(severity))
+	if sev != "warn" && sev != "high" && sev != "critical" {
+		sev = "high"
+	}
+	id := "WATCH-" + strings.ToUpper(strings.Trim(safeIDRe.ReplaceAllString(cleanName, "_"), "_"))
+	if len(id) > 18 {
+		id = id[:18]
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := WatchRule{
+		ID:       id,
+		Name:     cleanName,
+		Pattern:  cleanPat,
+		Severity: sev,
+		Enabled:  true,
+	}
+	m.cfg.WatchRules = append(m.cfg.WatchRules, r)
+	if err := m.saveLocked(); err != nil {
+		m.cfg.WatchRules = m.cfg.WatchRules[:len(m.cfg.WatchRules)-1]
+		return WatchRule{}, err
+	}
+	return r, nil
+}
+
+// RemoveWatchRule deletes a custom watchdog rule by ID.
+func (m *Manager) RemoveWatchRule(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	idx := -1
+	for i, r := range m.cfg.WatchRules {
+		if r.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return errors.New("watch rule not found")
+	}
+	prev := append([]WatchRule(nil), m.cfg.WatchRules...)
+	m.cfg.WatchRules = append(m.cfg.WatchRules[:idx], m.cfg.WatchRules[idx+1:]...)
+	if err := m.saveLocked(); err != nil {
+		m.cfg.WatchRules = prev
 		return err
 	}
 	return nil

@@ -63,9 +63,19 @@ go run ./cmd/agentstalker --self-check
 
 ---
 
+## What Makes It Feel Like 2030
+
+- **Live Neural Constellation (`2`):** Interactive 60fps HiDPI blast-radius graph connecting the Air-Gapped Host Core, agent runtimes, sessions/subagents, executed binaries, and cleartext-leak nodes with animated data-packet pulses, drag/zoom, blast-radius hover highlighting, and `RISK PATHS ONLY` isolation.
+- **Behavioral DNA & Trust Scores (`0–100`):** Zero-token Trust Score SVG rings, Read/Write/Exec/Think/Net DNA bars, prompt cache efficiency %, and consecutive failure-loop detection inside every selected session.
+- **Interactive Time-Travel Scrubber:** Color-coded chronological checkpoint strip — click any tick to jump straight to that step in the Inspector.
+- **Mind & Hands Causal Split View:** Toggle `MIND & HANDS` inside Live Feed to pair every `THINKING` trace (intent) side-by-side with the exact `ACTION` / `EXEC` tool calls (execution) on the same turn.
+- **Context-Aware Zero-FP Rules + Custom Watchdogs:** Separates real security findings from operational daemon retries, suppresses regex/doc/test-fixture false positives, flags loopback RPCs accurately, and lets you add custom local regex watchdog triggers (`WATCH-XXX`).
+- **Crystal-Clear Secret Shield Provenance:** Distinguishes `0 CLEAN` armed detectors from actual cleartext patterns found in source logs (masked in UI, linked to source log path, zero raw values ever stored).
+- **100% Clickable KPIs & Branded Native `.exe` Icon:** Every top-bar counter opens a live drill-down modal (Fleet Directory, Observed Token Burn, Security Matrix, Secret Provenance, Security Self-Audit). Pure-Go procedural multi-resolution Cyber-Radar Eye icon embedded right inside `agentstalker.exe`.
+
 ## Keyboard Shortcuts
 
-- `1` / `2` / `3` / `4` — Switch between **Live Feed**, **Executables & Radar**, **Security Matrix**, and **Sources & Plugins**
+- `1` / `2` / `3` / `4` / `5` — Switch between **Live Feed**, **Neural Map**, **Radar**, **Security Matrix**, and **Sources**
 - `Ctrl+K` — Open the **Command Palette**
 - `Esc` — Close active modal
 

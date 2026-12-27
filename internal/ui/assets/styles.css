@@ -281,6 +281,47 @@ html, body {
 .ctrl-btn.live { background: var(--emerald-soft); border-color: rgba(52, 211, 153, 0.45); color: var(--emerald); }
 .ctrl-btn.paused { background: var(--amber-soft); border-color: rgba(251, 191, 36, 0.45); color: var(--amber); }
 
+.mode-switch {
+  display: inline-flex; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--bg-panel); flex-shrink: 0;
+}
+.mbtn {
+  height: 28px; padding: 0 9px; border: none; background: transparent;
+  color: var(--text-muted); font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.mbtn.active { background: var(--violet-soft); color: var(--violet); }
+
+/* MIND & HANDS CAUSAL SPLIT VIEW */
+.causal-card {
+  flex-shrink: 0; border-radius: 8px; overflow: hidden;
+  background: rgba(12, 18, 32, 0.78); border: 1px solid rgba(148, 163, 184, 0.14);
+}
+.causal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 10px; background: rgba(14, 21, 36, 0.9); border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: 9.5px; color: var(--text-muted);
+}
+.causal-cols { display: grid; grid-template-columns: 1fr 1.25fr; }
+.causal-mind {
+  padding: 9px 11px; border-right: 1px dashed rgba(167, 139, 250, 0.25);
+  background: rgba(167, 139, 250, 0.04); display: flex; flex-direction: column; gap: 4px;
+}
+.causal-hands { padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+.causal-label-mind { font-family: var(--font-mono); font-size: 9px; font-weight: 800; letter-spacing: 0.1em; color: var(--violet); }
+.causal-label-hands { font-family: var(--font-mono); font-size: 9px; font-weight: 800; letter-spacing: 0.1em; color: var(--cyan); }
+.causal-thought { font-size: 11px; line-height: 1.45; color: #ede9fe; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow-y: auto; }
+.causal-act-btn {
+  width: 100%; border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 5px;
+  background: rgba(6, 9, 15, 0.72); color: var(--text); padding: 6px 8px;
+  text-align: left; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  font-size: 11px;
+}
+.causal-act-btn:hover { border-color: var(--cyan); }
+
+.sources-right-col { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.form-row-2 { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 8px; }
+
 /* SESSION DNA & TIME-TRAVEL SCRUBBER */
 .dna-bar {
   display: flex; align-items: center; gap: 12px; padding: 8px 12px; flex-shrink: 0;
