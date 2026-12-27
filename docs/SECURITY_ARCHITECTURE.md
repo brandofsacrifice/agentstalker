@@ -45,11 +45,12 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 - **Threat:** `go-winloader` maps `WebView2Loader.dll` from memory, mimicking malware packers and triggering Windows Defender heuristics.
 - **Mitigation:**
   - Built with `wailsapp/go-webview2` default pure-Go native loader (`!native_webview2loader`), which discovers and calls Microsoft's installed, signed `EmbeddedBrowserWebView.dll` directly via standard OS APIs.
+  - Note: `github.com/jchv/go-winloader` appears only as an `// indirect` transitive requirement of `wailsapp/go-webview2` in `go.mod` and is never imported or compiled into the binary (verifiable via `go list -deps ./cmd/agentstalker`).
 
 ### 7. Log-Bomb OOM & SQLite Lock Contention
 - **Threat:** A runaway agent writes a 500 MB single JSON line or holds an exclusive SQLite write lock.
 - **Mitigation:**
-  - `security.ReadLinesFrom` enforces `MaxLineBytes = 512 KB` and `MaxBodyBytes = 32 KB`.
+  - `security.ReadNumberedLinesFrom` (and `security.ReadLinesFrom`) enforces `MaxLineBytes = 512 KB` and `MaxBodyBytes = 32 KB`.
   - Ring buffer is strictly bounded at `50,000` events.
   - Antigravity's SQLite DB is opened strictly read-only (`?mode=ro&_pragma=busy_timeout(1500)&_pragma=query_only(ON)`).
 

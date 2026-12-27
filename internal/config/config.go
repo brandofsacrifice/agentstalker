@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -34,7 +35,7 @@ type RemoteSource struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	AgentType string `json:"agent_type"`
-	Host      string `json:"host"`   // user@host or ~/.ssh/config alias
+	Host      string `json:"host"` // user@host or ~/.ssh/config alias
 	Port      int    `json:"port,omitempty"`
 	Mode      string `json:"mode"`   // "file" | "journald" | "forced"
 	Target    string `json:"target"` // remote log path or systemd unit (ignored for "forced")
@@ -56,10 +57,10 @@ type Manager struct {
 }
 
 var (
-	devicePathRe    = regexp.MustCompile(`(?i)^\\\\\.\\|^\\\\\?\\`)
-	safeIDRe        = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
-	sshHostRe       = regexp.MustCompile(`^[a-zA-Z0-9._@:-]{1,128}$`)
-	journaldUnitRe  = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,96}$`)
+	devicePathRe     = regexp.MustCompile(`(?i)^\\\\\.\\|^\\\\\?\\`)
+	safeIDRe         = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+	sshHostRe        = regexp.MustCompile(`^[a-zA-Z0-9._@:-]{1,128}$`)
+	journaldUnitRe   = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,96}$`)
 	remoteFilePathRe = regexp.MustCompile(`^[a-zA-Z0-9_./~-]{1,256}$`)
 )
 
@@ -240,11 +241,7 @@ func (m *Manager) AddCustomSource(name, agentType, rawPath string) (CustomSource
 		if !dup {
 			break
 		}
-		id = baseID + "-" + string(rune('0'+(i%10)))
-		if i > 10 {
-			id = baseID + "-x"
-			break
-		}
+		id = baseID + "-" + strconv.Itoa(i)
 	}
 	src := CustomSource{
 		ID:        id,
@@ -345,11 +342,7 @@ func (m *Manager) AddRemoteSource(name, agentType, rawHost string, port int, raw
 		if !dup {
 			break
 		}
-		id = baseID + "-" + string(rune('0'+(i%10)))
-		if i > 10 {
-			id = baseID + "-x"
-			break
-		}
+		id = baseID + "-" + strconv.Itoa(i)
 	}
 	src := RemoteSource{
 		ID:        id,
@@ -480,5 +473,9 @@ func (m *Manager) saveLocked() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.path)
+	if err := os.Rename(tmp, m.path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }

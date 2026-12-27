@@ -51,9 +51,9 @@ type Store struct {
 	count    int
 	nextID   uint64
 
-	sessions      map[string]*model.AgentSession
-	sessionTokens map[string]map[int]bool // sessionID -> seen step indices (avoid double-counting)
-	commands      map[string]*model.CommandStat
+	sessions       map[string]*model.AgentSession
+	sessionTokens  map[string]map[int]bool // sessionID -> seen step indices (avoid double-counting)
+	commands       map[string]*model.CommandStat
 	sources        map[string]model.SourceStatus
 	processes      []model.ProcessInfo
 	agentResources []model.AgentResourceSummary

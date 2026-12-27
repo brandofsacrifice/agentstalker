@@ -17,11 +17,11 @@ import (
 
 // ClaudeAdapter auto-detects and tails %USERPROFILE%\.claude\projects\**\*.jsonl.
 type ClaudeAdapter struct {
-	rootDir  string
-	projDir  string
-	emit     EmitFunc
-	upsert   UpsertSessionFunc
-	status   StatusFunc
+	rootDir string
+	projDir string
+	emit    EmitFunc
+	upsert  UpsertSessionFunc
+	status  StatusFunc
 
 	mu       sync.Mutex
 	offsets  map[string]int64
@@ -33,10 +33,10 @@ type ClaudeAdapter struct {
 func NewClaudeAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *ClaudeAdapter {
 	root := filepath.Join(home, ".claude")
 	return &ClaudeAdapter{
-		rootDir: root,
-		projDir: filepath.Join(root, "projects"),
-		emit:    emit,
-		upsert:  upsert,
+		rootDir:  root,
+		projDir:  filepath.Join(root, "projects"),
+		emit:     emit,
+		upsert:   upsert,
 		status:   status,
 		offsets:  make(map[string]int64),
 		lineNums: make(map[string]int),

@@ -51,32 +51,33 @@ var (
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	dwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
 
-	procRegisterClassExW        = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW         = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW          = user32.NewProc("DefWindowProcW")
-	procGetMessageW             = user32.NewProc("GetMessageW")
-	procTranslateMessage        = user32.NewProc("TranslateMessage")
-	procDispatchMessageW        = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage         = user32.NewProc("PostQuitMessage")
-	procPostMessageW            = user32.NewProc("PostMessageW")
-	procShowWindow              = user32.NewProc("ShowWindow")
-	procUpdateWindow            = user32.NewProc("UpdateWindow")
-	procLoadCursorW             = user32.NewProc("LoadCursorW")
-	procLoadIconW               = user32.NewProc("LoadIconW")
-	procSendMessageW            = user32.NewProc("SendMessageW")
-	procGetSystemMetrics        = user32.NewProc("GetSystemMetrics")
-	procSetProcessDpiAwareCtx   = user32.NewProc("SetProcessDpiAwarenessContext")
-	procOpenClipboard           = user32.NewProc("OpenClipboard")
-	procCloseClipboard          = user32.NewProc("CloseClipboard")
-	procEmptyClipboard          = user32.NewProc("EmptyClipboard")
-	procSetClipboardData        = user32.NewProc("SetClipboardData")
-	procGetModuleHandleW        = kernel32.NewProc("GetModuleHandleW")
-	procGlobalAlloc             = kernel32.NewProc("GlobalAlloc")
-	procGlobalLock              = kernel32.NewProc("GlobalLock")
-	procGlobalUnlock            = kernel32.NewProc("GlobalUnlock")
-	procRtlMoveMemory           = kernel32.NewProc("RtlMoveMemory")
-	procCreateSolidBrush        = gdi32.NewProc("CreateSolidBrush")
-	procDwmSetWindowAttribute   = dwmapi.NewProc("DwmSetWindowAttribute")
+	procRegisterClassExW      = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW       = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW        = user32.NewProc("DefWindowProcW")
+	procGetMessageW           = user32.NewProc("GetMessageW")
+	procTranslateMessage      = user32.NewProc("TranslateMessage")
+	procDispatchMessageW      = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage       = user32.NewProc("PostQuitMessage")
+	procPostMessageW          = user32.NewProc("PostMessageW")
+	procShowWindow            = user32.NewProc("ShowWindow")
+	procUpdateWindow          = user32.NewProc("UpdateWindow")
+	procLoadCursorW           = user32.NewProc("LoadCursorW")
+	procLoadIconW             = user32.NewProc("LoadIconW")
+	procSendMessageW          = user32.NewProc("SendMessageW")
+	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
+	procSetProcessDpiAwareCtx = user32.NewProc("SetProcessDpiAwarenessContext")
+	procOpenClipboard         = user32.NewProc("OpenClipboard")
+	procCloseClipboard        = user32.NewProc("CloseClipboard")
+	procEmptyClipboard        = user32.NewProc("EmptyClipboard")
+	procSetClipboardData      = user32.NewProc("SetClipboardData")
+	procGetModuleHandleW      = kernel32.NewProc("GetModuleHandleW")
+	procGlobalAlloc           = kernel32.NewProc("GlobalAlloc")
+	procGlobalFree            = kernel32.NewProc("GlobalFree")
+	procGlobalLock            = kernel32.NewProc("GlobalLock")
+	procGlobalUnlock          = kernel32.NewProc("GlobalUnlock")
+	procRtlMoveMemory         = kernel32.NewProc("RtlMoveMemory")
+	procCreateSolidBrush      = gdi32.NewProc("CreateSolidBrush")
+	procDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 type wndClassExW struct {
@@ -759,14 +760,27 @@ func (h *hostState) handleIPC(raw string) {
 			reply(false, nil, "adapter manager unavailable")
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		msg, err := h.adapters.TestRemoteSource(ctx, p.Host, p.Port, p.Mode, p.Target)
-		cancel()
-		if err != nil {
-			reply(false, nil, err.Error())
-			return
-		}
-		reply(true, map[string]any{"message": msg}, "")
+		reqID := req.ID
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			msg, err := h.adapters.TestRemoteSource(ctx, p.Host, p.Port, p.Mode, p.Target)
+			if err != nil {
+				h.pushEnvelope(ipcEnvelope{
+					Type:  "response",
+					ID:    reqID,
+					OK:    false,
+					Error: err.Error(),
+				})
+				return
+			}
+			h.pushEnvelope(ipcEnvelope{
+				Type:    "response",
+				ID:      reqID,
+				OK:      true,
+				Payload: map[string]any{"message": msg},
+			})
+		}()
 
 	case "removeRemoteSource":
 		var p struct {
@@ -817,9 +831,9 @@ func (h *hostState) handleIPC(raw string) {
 
 	case "exportReport":
 		var p struct {
-			Format    string `json:"format"`
-			SessionID string `json:"session_id"`
-			AlertsOnly bool  `json:"alerts_only"`
+			Format     string `json:"format"`
+			SessionID  string `json:"session_id"`
+			AlertsOnly bool   `json:"alerts_only"`
 		}
 		_ = json.Unmarshal(req.Payload, &p)
 		filter := model.EventFilter{SessionID: p.SessionID, Limit: 500}
@@ -876,12 +890,14 @@ func copyToClipboard(hwnd uintptr, text string) error {
 	}
 	ptr, _, _ := procGlobalLock.Call(hMem)
 	if ptr == 0 {
+		_, _, _ = procGlobalFree.Call(hMem)
 		return fmt.Errorf("GlobalLock failed")
 	}
 	_, _, _ = procRtlMoveMemory.Call(ptr, uintptr(unsafe.Pointer(&utf16[0])), byteLen)
 	_, _, _ = procGlobalUnlock.Call(hMem)
 
 	if r, _, _ := procSetClipboardData.Call(cfUnicodeText, hMem); r == 0 {
+		_, _, _ = procGlobalFree.Call(hMem)
 		return fmt.Errorf("SetClipboardData failed")
 	}
 	return nil

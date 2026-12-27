@@ -228,8 +228,8 @@ func buildICO(sizes []int, pngs [][]byte) []byte {
 		}
 		buf.WriteByte(w)
 		buf.WriteByte(w)
-		buf.WriteByte(0) // colors
-		buf.WriteByte(0) // reserved
+		buf.WriteByte(0)                                        // colors
+		buf.WriteByte(0)                                        // reserved
 		_ = binary.Write(&buf, binary.LittleEndian, uint16(1))  // planes
 		_ = binary.Write(&buf, binary.LittleEndian, uint16(32)) // bpp
 		_ = binary.Write(&buf, binary.LittleEndian, uint32(len(pngs[i])))
@@ -374,15 +374,15 @@ func buildIconCOFF(sizes []int, pngs [][]byte) []byte {
 	var name [8]byte
 	copy(name[:], ".rsrc")
 	coff.Write(name[:])
-	_ = binary.Write(&coff, binary.LittleEndian, uint32(0))               // VirtualSize
-	_ = binary.Write(&coff, binary.LittleEndian, uint32(0))               // VirtualAddress
-	_ = binary.Write(&coff, binary.LittleEndian, uint32(len(rsrcBytes)))  // SizeOfRawData
-	_ = binary.Write(&coff, binary.LittleEndian, secDataOff)              // PointerToRawData
-	_ = binary.Write(&coff, binary.LittleEndian, relocOff)                // PointerToRelocations
-	_ = binary.Write(&coff, binary.LittleEndian, uint32(0))               // PointerToLinenumbers
-	_ = binary.Write(&coff, binary.LittleEndian, uint16(len(relocs)))     // NumberOfRelocations
-	_ = binary.Write(&coff, binary.LittleEndian, uint16(0))               // NumberOfLinenumbers
-	_ = binary.Write(&coff, binary.LittleEndian, uint32(0x40000040))      // CNT_INITIALIZED_DATA | MEM_READ
+	_ = binary.Write(&coff, binary.LittleEndian, uint32(0))              // VirtualSize
+	_ = binary.Write(&coff, binary.LittleEndian, uint32(0))              // VirtualAddress
+	_ = binary.Write(&coff, binary.LittleEndian, uint32(len(rsrcBytes))) // SizeOfRawData
+	_ = binary.Write(&coff, binary.LittleEndian, secDataOff)             // PointerToRawData
+	_ = binary.Write(&coff, binary.LittleEndian, relocOff)               // PointerToRelocations
+	_ = binary.Write(&coff, binary.LittleEndian, uint32(0))              // PointerToLinenumbers
+	_ = binary.Write(&coff, binary.LittleEndian, uint16(len(relocs)))    // NumberOfRelocations
+	_ = binary.Write(&coff, binary.LittleEndian, uint16(0))              // NumberOfLinenumbers
+	_ = binary.Write(&coff, binary.LittleEndian, uint32(0x40000040))     // CNT_INITIALIZED_DATA | MEM_READ
 
 	// Section data
 	coff.Write(rsrcBytes)

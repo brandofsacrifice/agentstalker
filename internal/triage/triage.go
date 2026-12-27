@@ -23,8 +23,8 @@ const (
 )
 
 type triageFile struct {
-	UpdatedAt   string                     `json:"updated_at"`
-	Resolutions []model.TriageResolution   `json:"resolutions"`
+	UpdatedAt   string                   `json:"updated_at"`
+	Resolutions []model.TriageResolution `json:"resolutions"`
 }
 
 type openFindingsFile struct {
@@ -310,6 +310,7 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 	if err := os.Rename(tmp, m.path); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if info, sErr := os.Stat(m.path); sErr == nil {
@@ -344,5 +345,9 @@ func WriteOpenFindingsSnapshot(path string, findings []model.OpenFinding) error 
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }

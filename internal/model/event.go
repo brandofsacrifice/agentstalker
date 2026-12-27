@@ -241,26 +241,26 @@ type SparkBucket struct {
 
 // SecurityPosture exposes live self-audit guarantees to the UI.
 type SecurityPosture struct {
-	ListeningPorts           int            `json:"listening_ports"`
-	OutboundBlocked          bool           `json:"outbound_blocked"`
-	ReadOnlyMode             bool           `json:"read_only_mode"`
-	CSPMode                  string         `json:"csp_mode"`
-	StyleHash                string         `json:"style_hash,omitempty"`
-	ScriptHash               string         `json:"script_hash,omitempty"`
-	ZeroWinLoader            bool           `json:"zero_win_loader"`
-	SecretsRedactedTotal     int64          `json:"secrets_redacted_total"`
-	RedactionByType          map[string]int `json:"redaction_by_type"`
-	RedactionHits            []RedactionHit `json:"redaction_hits,omitempty"`
-	DetectorCatalog          []DetectorInfo `json:"detector_catalog,omitempty"`
-	AlertsBySeverity         map[string]int `json:"alerts_by_severity"`
-	SecurityAlertsBySeverity map[string]int `json:"security_alerts_by_severity"`
+	ListeningPorts           int                `json:"listening_ports"`
+	OutboundBlocked          bool               `json:"outbound_blocked"`
+	ReadOnlyMode             bool               `json:"read_only_mode"`
+	CSPMode                  string             `json:"csp_mode"`
+	StyleHash                string             `json:"style_hash,omitempty"`
+	ScriptHash               string             `json:"script_hash,omitempty"`
+	ZeroWinLoader            bool               `json:"zero_win_loader"`
+	SecretsRedactedTotal     int64              `json:"secrets_redacted_total"`
+	RedactionByType          map[string]int     `json:"redaction_by_type"`
+	RedactionHits            []RedactionHit     `json:"redaction_hits,omitempty"`
+	DetectorCatalog          []DetectorInfo     `json:"detector_catalog,omitempty"`
+	AlertsBySeverity         map[string]int     `json:"alerts_by_severity"`
+	SecurityAlertsBySeverity map[string]int     `json:"security_alerts_by_severity"`
 	OperationalAlertsTotal   int                `json:"operational_alerts_total"`
 	AlertsByCategory         map[string]int     `json:"alerts_by_category"`
 	ResolvedCount            int                `json:"resolved_count"`
 	TriageResolutions        []TriageResolution `json:"triage_resolutions,omitempty"`
 	EngineVersion            string             `json:"engine_version"`
-	DemoMode                 bool           `json:"demo_mode"`
-	DevToolsEnabled          bool           `json:"dev_tools_enabled"`
+	DemoMode                 bool               `json:"demo_mode"`
+	DevToolsEnabled          bool               `json:"dev_tools_enabled"`
 }
 
 // EventFilter specifies query parameters for ring-buffer searches.

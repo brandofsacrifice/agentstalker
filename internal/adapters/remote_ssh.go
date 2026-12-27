@@ -230,9 +230,13 @@ func (r *RemoteSSHAdapter) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		started := time.Now()
 		err := r.streamOnce(ctx)
 		if ctx.Err() != nil {
 			return
+		}
+		if time.Since(started) >= 30*time.Second {
+			backoff = 2 * time.Second
 		}
 		r.mu.Lock()
 		if err != nil {

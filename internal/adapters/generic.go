@@ -31,9 +31,9 @@ type GenericAdapter struct {
 
 func NewGenericAdapter(src config.CustomSource, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *GenericAdapter {
 	return &GenericAdapter{
-		src:     src,
-		emit:    emit,
-		upsert:  upsert,
+		src:      src,
+		emit:     emit,
+		upsert:   upsert,
 		status:   status,
 		offsets:  make(map[string]int64),
 		lineNums: make(map[string]int),

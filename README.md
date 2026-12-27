@@ -94,6 +94,8 @@ CGO_ENABLED=0 go test -v ./...
 go run ./cmd/agentstalker --self-check
 ```
 
+> **Note on unsigned prebuilt binaries:** Release binaries on GitHub are currently unsigned (published with `SHA256SUMS.txt`). On downloaded `.exe` files, Windows SmartScreen may show an "Unknown publisher" warning, and Windows 11 machines with **Smart App Control** enabled may block unsigned downloads until code signing is added. Building from source (`.\build.ps1`) runs locally with no prompts.
+
 ---
 
 ## Feature Guide (Tab by Tab)

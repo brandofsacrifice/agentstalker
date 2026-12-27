@@ -12,6 +12,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Format Check
+        run: |
+          $unfmt = gofmt -l .
+          if ($unfmt) {
+            Write-Error "Unformatted Go files:`n$unfmt"
+            exit 1
+          }
       - name: Vet
         env:
           CGO_ENABLED: '0'

@@ -76,13 +76,13 @@ func (m *Monitor) TerminateTrackedProcess(pid uint32, expectedName string) (Term
 
 	buf := make([]uint16, 1024)
 	size := uint32(len(buf))
-	livePath := ""
-	if qErr := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); qErr == nil {
-		livePath = windows.UTF16ToString(buf[:size])
-		liveBase := filepath.Base(livePath)
-		if !strings.EqualFold(liveBase, tracked.Name) {
-			return TerminateResult{}, fmt.Errorf("refused: PID %d recycled (live image %q != tracked %q)", pid, liveBase, tracked.Name)
-		}
+	if qErr := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); qErr != nil {
+		return TerminateResult{}, fmt.Errorf("refused: cannot verify live executable image for PID %d: %w", pid, qErr)
+	}
+	livePath := windows.UTF16ToString(buf[:size])
+	liveBase := filepath.Base(livePath)
+	if !strings.EqualFold(liveBase, tracked.Name) {
+		return TerminateResult{}, fmt.Errorf("refused: PID %d recycled (live image %q != tracked %q)", pid, liveBase, tracked.Name)
 	}
 
 	if err := windows.TerminateProcess(h, 1); err != nil {

@@ -17,12 +17,12 @@ import (
 
 // CodexAdapter watches %USERPROFILE%\.codex strictly read-only.
 type CodexAdapter struct {
-	rootDir  string
-	idxPath  string
-	sessDir  string
-	emit     EmitFunc
-	upsert   UpsertSessionFunc
-	status   StatusFunc
+	rootDir string
+	idxPath string
+	sessDir string
+	emit    EmitFunc
+	upsert  UpsertSessionFunc
+	status  StatusFunc
 
 	mu       sync.Mutex
 	offsets  map[string]int64
@@ -35,11 +35,11 @@ type CodexAdapter struct {
 func NewCodexAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *CodexAdapter {
 	root := filepath.Join(home, ".codex")
 	return &CodexAdapter{
-		rootDir: root,
-		idxPath: filepath.Join(root, "session_index.jsonl"),
-		sessDir: filepath.Join(root, "sessions"),
-		emit:    emit,
-		upsert:  upsert,
+		rootDir:  root,
+		idxPath:  filepath.Join(root, "session_index.jsonl"),
+		sessDir:  filepath.Join(root, "sessions"),
+		emit:     emit,
+		upsert:   upsert,
 		status:   status,
 		offsets:  make(map[string]int64),
 		lineNums: make(map[string]int),

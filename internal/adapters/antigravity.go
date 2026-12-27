@@ -107,9 +107,8 @@ func (a *AntigravityAdapter) refreshDB() {
 	}
 	// Strict read-only SQLite URI so we never acquire write locks or alter the DB.
 	slash := filepath.ToSlash(a.dbPath)
-	uri := "file:" + url.PathEscape(slash)
-	// Restore slashes and drive colon safely for modernc sqlite file URI.
-	uri = "file:///" + strings.TrimPrefix(slash, "/") + "?mode=ro&_pragma=busy_timeout(1500)&_pragma=query_only(ON)"
+	escaped := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(strings.TrimPrefix(slash, "/"))
+	uri := "file:///" + escaped + "?mode=ro&_pragma=busy_timeout(1500)&_pragma=query_only(ON)"
 
 	db, err := sql.Open("sqlite", uri)
 	if err != nil {

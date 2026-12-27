@@ -12,7 +12,7 @@ type TerminateResult struct {
 }
 
 func (m *Monitor) SetArmed(_ bool) {}
-func (m *Monitor) IsArmed() bool    { return false }
+func (m *Monitor) IsArmed() bool   { return false }
 
 func (m *Monitor) TerminateTrackedProcess(_ uint32, _ string) (TerminateResult, error) {
 	return TerminateResult{}, errors.New("process termination is only supported on Windows")
