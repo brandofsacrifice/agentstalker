@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,19 +14,29 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/security"
 )
 
-var grokLineRe = regexp.MustCompile(`^\[([^\]]+)\]\s+(\d{4}-\d{2}-\d{2}T[^\s]+)\s+(.*)$`)
+var (
+	grokLineRe    = regexp.MustCompile(`^\[([^\]]+)\]\s+(\d{4}-\d{2}-\d{2}T[^\s]+)\s+(.*)$`)
+	grokAttemptRe = regexp.MustCompile(`\battempt\s+\d+\b|\bafter\s+\d+\s*ms\b`)
+)
 
 // GrokBotAdapter tails %USERPROFILE%\.grokbot\local-exec-daemon.log strictly read-only.
+// Reconnect/permission errors stay operational LOG events and consecutive repeats are collapsed
+// so a retrying daemon never floods the Security Matrix.
 type GrokBotAdapter struct {
 	logPath string
 	emit    EmitFunc
 	upsert  UpsertSessionFunc
 	status  StatusFunc
 
-	mu     sync.Mutex
-	offset int64
-	bytes  int64
-	events int64
+	mu         sync.Mutex
+	offset     int64
+	bytes      int64
+	events     int64
+	lastSig    string
+	repeatCnt  int
+	lastTS     string
+	lastComp   string
+	lastSample string
 }
 
 func NewGrokBotAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *GrokBotAdapter {
@@ -98,26 +109,57 @@ func (g *GrokBotAdapter) read(initial bool) {
 			ts = normalizeTS(m[2])
 			msg = m[3]
 		}
-		lower := strings.ToLower(msg)
-		kind := model.KindLog
-		if strings.Contains(lower, "permissiondenied") || strings.Contains(lower, "failed") || strings.Contains(lower, "error") {
-			kind = model.KindAlert
-		}
-		g.emit(model.Event{
-			Timestamp:    ts,
-			AgentType:    "grokbot",
-			SessionID:    "grokbot-daemon",
-			SessionTitle: "GrokBot Local Exec Daemon",
-			Kind:         kind,
-			ToolName:     comp,
-			Title:        "[" + comp + "] " + clipLine(msg, 90),
-			Body:         msg,
-			SourcePath:   g.logPath,
-		})
+		sig := comp + "|" + grokAttemptRe.ReplaceAllString(strings.ToLower(msg), "#")
+
 		g.mu.Lock()
-		g.events++
+		if sig == g.lastSig {
+			g.repeatCnt++
+			g.lastTS = ts
+			if g.repeatCnt%25 == 0 {
+				cnt := g.repeatCnt
+				sample := g.lastSample
+				g.mu.Unlock()
+				g.emitEvent(ts, comp, fmt.Sprintf("[%s] (repeated ×%d) %s", comp, cnt, clipLine(sample, 78)), sample)
+				continue
+			}
+			g.mu.Unlock()
+			continue
+		}
+		prevCnt := g.repeatCnt
+		prevComp := g.lastComp
+		prevSample := g.lastSample
+		prevTS := g.lastTS
+		g.lastSig = sig
+		g.repeatCnt = 0
+		g.lastComp = comp
+		g.lastSample = msg
+		g.lastTS = ts
 		g.mu.Unlock()
+
+		if prevCnt > 1 && prevCnt%25 != 0 {
+			g.emitEvent(prevTS, prevComp, fmt.Sprintf("[%s] (suppressed %d duplicate retries) %s", prevComp, prevCnt, clipLine(prevSample, 70)), prevSample)
+		}
+
+		// Keep daemon reconnect/permission errors as operational LOG (never high-severity ALERT).
+		g.emitEvent(ts, comp, "["+comp+"] "+clipLine(msg, 90), msg)
 	}
+}
+
+func (g *GrokBotAdapter) emitEvent(ts, comp, title, body string) {
+	g.emit(model.Event{
+		Timestamp:    ts,
+		AgentType:    "grokbot",
+		SessionID:    "grokbot-daemon",
+		SessionTitle: "GrokBot Local Exec Daemon",
+		Kind:         model.KindLog,
+		ToolName:     comp,
+		Title:        title,
+		Body:         body,
+		SourcePath:   g.logPath,
+	})
+	g.mu.Lock()
+	g.events++
+	g.mu.Unlock()
 }
 
 func (g *GrokBotAdapter) reportStatus() {

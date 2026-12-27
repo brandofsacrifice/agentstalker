@@ -41,10 +41,34 @@ func RiskRank(r RiskLevel) int {
 type RiskMatch struct {
 	RuleID      string    `json:"rule_id"`
 	Category    string    `json:"category"`
+	Domain      string    `json:"domain"` // "security" | "operational"
 	Severity    RiskLevel `json:"severity"`
 	Title       string    `json:"title"`
+	Summary     string    `json:"summary"`
 	Description string    `json:"description"`
+	Advice      string    `json:"advice,omitempty"`
 	Evidence    string    `json:"evidence,omitempty"`
+}
+
+// DetectorInfo describes one armed secret-redaction detector (zero raw values).
+type DetectorInfo struct {
+	Type        string `json:"type"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// RedactionHit records provenance metadata when a secret pattern was masked in memory.
+// Raw secret values are NEVER stored.
+type RedactionHit struct {
+	EventID      uint64 `json:"event_id"`
+	Timestamp    string `json:"timestamp"`
+	RuleType     string `json:"rule_type"`
+	Label        string `json:"label"`
+	AgentType    string `json:"agent_type"`
+	SessionID    string `json:"session_id"`
+	SessionTitle string `json:"session_title,omitempty"`
+	SourcePath   string `json:"source_path,omitempty"`
+	Count        int    `json:"count"`
 }
 
 // Event is the single unified, redacted telemetry record stored in the ring buffer.
@@ -147,20 +171,24 @@ type SparkBucket struct {
 
 // SecurityPosture exposes live self-audit guarantees to the UI.
 type SecurityPosture struct {
-	ListeningPorts       int            `json:"listening_ports"`
-	OutboundBlocked      bool           `json:"outbound_blocked"`
-	ReadOnlyMode         bool           `json:"read_only_mode"`
-	CSPMode              string         `json:"csp_mode"`
-	StyleHash            string         `json:"style_hash,omitempty"`
-	ScriptHash           string         `json:"script_hash,omitempty"`
-	ZeroWinLoader        bool           `json:"zero_win_loader"`
-	SecretsRedactedTotal int64          `json:"secrets_redacted_total"`
-	RedactionByType      map[string]int `json:"redaction_by_type"`
-	AlertsBySeverity     map[string]int `json:"alerts_by_severity"`
-	AlertsByCategory     map[string]int `json:"alerts_by_category"`
-	EngineVersion        string         `json:"engine_version"`
-	DemoMode             bool           `json:"demo_mode"`
-	DevToolsEnabled      bool           `json:"dev_tools_enabled"`
+	ListeningPorts           int            `json:"listening_ports"`
+	OutboundBlocked          bool           `json:"outbound_blocked"`
+	ReadOnlyMode             bool           `json:"read_only_mode"`
+	CSPMode                  string         `json:"csp_mode"`
+	StyleHash                string         `json:"style_hash,omitempty"`
+	ScriptHash               string         `json:"script_hash,omitempty"`
+	ZeroWinLoader            bool           `json:"zero_win_loader"`
+	SecretsRedactedTotal     int64          `json:"secrets_redacted_total"`
+	RedactionByType          map[string]int `json:"redaction_by_type"`
+	RedactionHits            []RedactionHit `json:"redaction_hits,omitempty"`
+	DetectorCatalog          []DetectorInfo `json:"detector_catalog,omitempty"`
+	AlertsBySeverity         map[string]int `json:"alerts_by_severity"`
+	SecurityAlertsBySeverity map[string]int `json:"security_alerts_by_severity"`
+	OperationalAlertsTotal   int            `json:"operational_alerts_total"`
+	AlertsByCategory         map[string]int `json:"alerts_by_category"`
+	EngineVersion            string         `json:"engine_version"`
+	DemoMode                 bool           `json:"demo_mode"`
+	DevToolsEnabled          bool           `json:"dev_tools_enabled"`
 }
 
 // EventFilter specifies query parameters for ring-buffer searches.
@@ -169,6 +197,8 @@ type EventFilter struct {
 	AgentType string      `json:"agent_type,omitempty"`
 	Kinds     []EventKind `json:"kinds,omitempty"`
 	MinRisk   RiskLevel   `json:"min_risk,omitempty"`
+	ExactRisk RiskLevel   `json:"exact_risk,omitempty"`
+	Domain    string      `json:"domain,omitempty"` // "security" | "operational" | ""
 	Search    string      `json:"search,omitempty"`
 	Limit     int         `json:"limit,omitempty"`
 	BeforeID  uint64      `json:"before_id,omitempty"`

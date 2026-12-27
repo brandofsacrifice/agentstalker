@@ -36,42 +36,45 @@
         </div>
       </div>
 
-      <div class="sparkline-box" title="Live 60s heartbeat — Cyan: Actions/Exec • Violet: Thinking • Crimson: Risk Flags">
-        <canvas id="heartbeat-canvas" width="240" height="38"></canvas>
-        <div class="spark-legend">
-          <span class="leg-dot dot-cyan"></span><span>ACT</span>
-          <span class="leg-dot dot-violet"></span><span>THK</span>
-          <span class="leg-dot dot-crimson"></span><span>RSK</span>
+      <button id="spark-btn" class="sparkline-box" type="button" title="Hover for per-second readout • Click to jump to Live Feed">
+        <canvas id="heartbeat-canvas" width="210" height="34"></canvas>
+        <div class="spark-right">
+          <div id="spark-hover" class="spark-hover">60s LIVE</div>
+          <div class="spark-legend">
+            <span class="leg-dot dot-cyan"></span><span>ACT</span>
+            <span class="leg-dot dot-violet"></span><span>THK</span>
+            <span class="leg-dot dot-crimson"></span><span>RSK</span>
+          </div>
         </div>
-      </div>
+      </button>
 
       <div class="kpi-strip">
-        <div class="kpi-cell">
-          <span id="kpi-agents" class="kpi-val">0</span>
-          <span class="kpi-lbl">AGENTS</span>
-        </div>
-        <div class="kpi-cell">
+        <button id="kpi-btn-fleet" class="kpi-btn" type="button" title="Inspect all agent runtimes & sessions">
+          <span id="kpi-agents" class="kpi-val">0 · 0</span>
+          <span class="kpi-lbl">AGENTS · SESS ↗</span>
+        </button>
+        <button id="kpi-btn-events" class="kpi-btn" type="button" title="Open Live Feed (all events)">
           <span id="kpi-events" class="kpi-val">0</span>
-          <span class="kpi-lbl">EVENTS</span>
-        </div>
-        <div class="kpi-cell">
+          <span class="kpi-lbl">EVENTS ↗</span>
+        </button>
+        <button id="kpi-btn-risks" class="kpi-btn" type="button" title="Open Security Matrix (real security flags)">
           <span id="kpi-risks" class="kpi-val kpi-warn">0</span>
-          <span class="kpi-lbl">FLAGS</span>
-        </div>
-        <div class="kpi-cell">
-          <span id="kpi-redacted" class="kpi-val kpi-emerald">0</span>
-          <span class="kpi-lbl">SHIELDED</span>
-        </div>
-        <div class="kpi-cell" title="Tokens consumed by watched agents (AgentStalker itself always spends 0)">
+          <span class="kpi-lbl">SEC FLAGS ↗</span>
+        </button>
+        <button id="kpi-btn-secrets" class="kpi-btn" type="button" title="Inspect Secret Shield provenance (zero raw values shown)">
+          <span id="kpi-redacted" class="kpi-val kpi-emerald">0 CLEAN</span>
+          <span class="kpi-lbl">SECRETS ↗</span>
+        </button>
+        <button id="kpi-btn-tokens" class="kpi-btn" type="button" title="Inspect observed agent token burn (AgentStalker spends 0)">
           <span id="kpi-tokens" class="kpi-val">0</span>
-          <span class="kpi-lbl">OBS TOK</span>
-        </div>
+          <span class="kpi-lbl">OBS TOK ↗</span>
+        </button>
       </div>
 
       <div class="topbar-actions">
         <button id="btn-airgap" class="airgap-seal" type="button" title="View live cryptographic security self-audit">
           <span class="seal-dot"></span>
-          <span>AIR-GAPPED · 0 PORTS · 0 TOK</span>
+          <span>AIR-GAPPED · 0 PORTS</span>
         </button>
         <button id="btn-palette" class="cmd-trigger" type="button" title="Open Command Palette (Ctrl+K)">
           <span>⌘</span><span class="cmd-key">Ctrl+K</span>
@@ -94,7 +97,7 @@
         <span class="nav-idx">4</span><span>SOURCES &amp; PLUGINS</span>
       </button>
       <div class="nav-spacer"></div>
-      <div id="buffer-meter" class="buffer-meter">0 / 50,000 buffered</div>
+      <button id="buffer-meter" class="buffer-meter" type="button" title="Open Security Self-Audit & Engine Health">0 / 50,000 buffered ↗</button>
     </nav>
 
     <main class="main-stage">
@@ -110,13 +113,20 @@
 
         <section class="stream-pane">
           <div class="stream-toolbar">
-            <div class="filter-pills" id="kind-filters">
-              <button class="fpill active" data-kind="ALL" type="button">ALL <span class="fcount" id="fc-all">0</span></button>
-              <button class="fpill" data-kind="ACTION" type="button">ACTIONS <span class="fcount" id="fc-action">0</span></button>
-              <button class="fpill" data-kind="EXEC" type="button">EXEC <span class="fcount" id="fc-exec">0</span></button>
-              <button class="fpill" data-kind="THINKING" type="button">THINKING <span class="fcount" id="fc-thinking">0</span></button>
-              <button class="fpill" data-kind="LOG" type="button">LOGS <span class="fcount" id="fc-log">0</span></button>
-              <button class="fpill fpill-alert" data-kind="ALERTS" type="button">ALERTS <span class="fcount" id="fc-alerts">0</span></button>
+            <div class="filter-row-top">
+              <div class="filter-pills" id="kind-filters">
+                <button class="fpill active" data-kind="ALL" type="button">ALL <span class="fcount" id="fc-all">0</span></button>
+                <button class="fpill" data-kind="ACTION" type="button">ACTIONS <span class="fcount" id="fc-action">0</span></button>
+                <button class="fpill" data-kind="EXEC" type="button">EXEC <span class="fcount" id="fc-exec">0</span></button>
+                <button class="fpill" data-kind="THINKING" type="button">THINKING <span class="fcount" id="fc-thinking">0</span></button>
+                <button class="fpill" data-kind="LOG" type="button">LOGS <span class="fcount" id="fc-log">0</span></button>
+              </div>
+              <div class="severity-strip" id="risk-filters" role="group" aria-label="Filter by exact severity">
+                <button class="rpill active" data-risk="" type="button">ANY</button>
+                <button class="rpill rpill-critical" data-risk="critical" type="button">CRIT <span class="fcount" id="rc-crit">0</span></button>
+                <button class="rpill rpill-high" data-risk="high" type="button">HIGH <span class="fcount" id="rc-high">0</span></button>
+                <button class="rpill rpill-warn" data-risk="warn" type="button">WARN <span class="fcount" id="rc-warn">0</span></button>
+              </div>
             </div>
             <div class="toolbar-row">
               <div class="search-wrap">
@@ -152,14 +162,14 @@
       <section id="view-radar" class="view radar-layout">
         <div class="panel-card">
           <div class="pane-header">
-            <span>LIVE AGENT PROCESS TREE (NATIVE WIN32 · ZERO SHELL)</span>
+            <span>LIVE AGENT PROCESS TREE (NATIVE WIN32 · CLICK ROW TO EXPAND)</span>
             <span id="proc-count" class="pane-meta">0</span>
           </div>
           <div id="process-tree" class="scroll-pad"></div>
         </div>
         <div class="panel-card">
           <div class="pane-header">
-            <span>COMMAND &amp; EXECUTABLE FREQUENCY LEDGER</span>
+            <span>COMMAND FREQUENCY LEDGER (CLICK TO FILTER LIVE FEED)</span>
             <span id="cmd-count" class="pane-meta">0</span>
           </div>
           <div id="command-ledger" class="scroll-pad"></div>
@@ -171,7 +181,7 @@
         <div class="posture-banner">
           <div>
             <div class="posture-title">LOCAL DEFENSE POSTURE · ZERO-TRUST AIR-GAP</div>
-            <div class="posture-sub">Every agent log is treated as hostile input. Redacted in memory before IPC. Zero network listeners.</div>
+            <div class="posture-sub">Security findings are separated from routine daemon/exit errors. Click any card below to expand plain-English context and source provenance.</div>
           </div>
           <div class="export-btns">
             <button id="btn-export-md" class="action-btn" type="button">EXPORT AUDIT (.MD)</button>
@@ -183,13 +193,17 @@
           <div class="panel-card">
             <div class="pane-header">
               <span>FLAGGED EVENTS TRIAGE</span>
-              <span id="flagged-count" class="pane-meta">0</span>
+              <div class="domain-tabs" id="sec-domain-tabs">
+                <button class="dtab active" data-domain="security" type="button">SECURITY RISKS <span class="fcount" id="dc-sec">0</span></button>
+                <button class="dtab" data-domain="operational" type="button">OPERATIONAL <span class="fcount" id="dc-op">0</span></button>
+                <button class="dtab" data-domain="all" type="button">ALL</button>
+              </div>
             </div>
             <div id="flagged-table" class="scroll-pad"></div>
           </div>
-          <div class="panel-card">
+          <div id="secret-shield-card" class="panel-card">
             <div class="pane-header">
-              <span>REDACTION SHIELD TELEMETRY</span>
+              <span>SECRET SHIELD PROVENANCE</span>
               <span class="pane-meta">ZERO RAW SECRETS STORED</span>
             </div>
             <div id="redaction-breakdown" class="scroll-pad"></div>
@@ -229,12 +243,34 @@
       </section>
     </main>
 
+    <!-- FLEET DIRECTORY MODAL -->
+    <div id="modal-fleet" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Fleet Directory">
+      <div class="modal-card modal-wide">
+        <div class="modal-head">
+          <span class="modal-title modal-title-cyan">FLEET DIRECTORY · RUNTIMES &amp; SESSIONS</span>
+          <button class="mini-btn" data-close="modal-fleet" type="button">ESC</button>
+        </div>
+        <div id="fleet-modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- TOKEN BURN MODAL -->
+    <div id="modal-tokens" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Observed Token Burn">
+      <div class="modal-card modal-wide">
+        <div class="modal-head">
+          <span class="modal-title modal-title-violet">OBSERVED TOKEN BURN · 0 SPENT BY AGENTSTALKER</span>
+          <button class="mini-btn" data-close="modal-tokens" type="button">ESC</button>
+        </div>
+        <div id="tokens-modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
     <!-- AIR-GAP SELF-AUDIT MODAL -->
     <div id="modal-airgap" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Security Self-Audit">
       <div class="modal-card">
         <div class="modal-head">
           <span class="modal-title">SECURITY SELF-AUDIT · AIR-GAP VERIFIED</span>
-          <button id="btn-close-airgap" class="mini-btn" type="button">ESC</button>
+          <button class="mini-btn" data-close="modal-airgap" type="button">ESC</button>
         </div>
         <div id="airgap-details" class="modal-body"></div>
       </div>

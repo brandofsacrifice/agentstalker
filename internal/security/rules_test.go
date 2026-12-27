@@ -75,6 +75,26 @@ func TestEvaluateRules(t *testing.T) {
 			wantRule: "ERR-001",
 		},
 		{
+			name:     "curl pipe python json parse is warn not critical",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `curl -fsS https://api.example.com/v1/models | python3 -c "import json,sys; print(len(json.load(sys.stdin)))"`,
+			},
+			wantRisk: model.RiskWarn,
+			wantRule: "NET-003",
+		},
+		{
+			name: "grokbot permissiondenied log is operational warn not high",
+			ev: model.Event{
+				Kind:     model.KindLog,
+				ToolName: "user-computer-watch",
+				Body:     "ended error after 156 ms dialing, cause permissiondenied",
+			},
+			wantRisk: model.RiskWarn,
+			wantRule: "ERR-002",
+		},
+		{
 			name: "thinking prose mentioning curl sh does not false-positive",
 			ev: model.Event{
 				Kind: model.KindThinking,

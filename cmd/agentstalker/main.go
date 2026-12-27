@@ -14,7 +14,7 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/ui"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	devMode := flag.Bool("dev", false, "Enable WebView2 DevTools for local UI debugging")
@@ -69,9 +69,10 @@ func main() {
 		fmt.Printf("sessions_discovered=%d\n", len(sessions))
 		fmt.Printf("events_total=%d (actions=%d exec=%d thinking=%d logs=%d alerts=%d)\n",
 			counts.Total, counts.Actions, counts.Exec, counts.Thinking, counts.Logs, counts.Alerts)
-		fmt.Printf("risk_flags=critical:%d high:%d warn:%d\n",
-			posture.AlertsBySeverity["critical"], posture.AlertsBySeverity["high"], posture.AlertsBySeverity["warn"])
-		fmt.Printf("secrets_redacted=%d\n", posture.SecretsRedactedTotal)
+		fmt.Printf("security_flags=critical:%d high:%d warn:%d\n",
+			posture.SecurityAlertsBySeverity["critical"], posture.SecurityAlertsBySeverity["high"], posture.SecurityAlertsBySeverity["warn"])
+		fmt.Printf("operational_warns=%d\n", posture.OperationalAlertsTotal)
+		fmt.Printf("cleartext_hits_in_source_logs=%d\n", posture.SecretsRedactedTotal)
 		fmt.Printf("agent_processes_detected=%d\n", len(procs))
 		for _, src := range st.Sources() {
 			fmt.Printf("source=%s status=%s files=%d events=%d\n", src.Name, src.Status, src.FilesTracked, src.EventsEmitted)

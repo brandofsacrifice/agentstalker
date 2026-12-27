@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/agentstalker/internal/security"
 )
 
 const (
@@ -34,8 +35,11 @@ type Store struct {
 	processes     []model.ProcessInfo
 
 	redactionByType  map[string]int
+	redactionHits    []model.RedactionHit
 	secretsTotal     int64
 	alertsBySeverity map[string]int
+	secAlertsBySev   map[string]int
+	opAlertsTotal    int
 	alertsByCategory map[string]int
 	counts           model.EventCounts
 
@@ -73,6 +77,7 @@ func New(capacity int, version string) *Store {
 		sources:          make(map[string]model.SourceStatus),
 		redactionByType:  make(map[string]int),
 		alertsBySeverity: map[string]int{"critical": 0, "high": 0, "warn": 0},
+		secAlertsBySev:   map[string]int{"critical": 0, "high": 0, "warn": 0},
 		alertsByCategory: make(map[string]int),
 		engineVersion:    version,
 		stopCh:           make(chan struct{}),
@@ -191,19 +196,48 @@ func (s *Store) Append(ev model.Event) model.Event {
 		s.counts.System++
 	}
 
-	// Update redaction stats.
+	// Update redaction stats & safe provenance ring (ZERO raw secret values).
 	if ev.RedactedCount > 0 {
 		s.secretsTotal += int64(ev.RedactedCount)
 		for _, t := range ev.RedactedTypes {
 			s.redactionByType[t]++
+			hit := model.RedactionHit{
+				EventID:      ev.ID,
+				Timestamp:    ev.Timestamp,
+				RuleType:     t,
+				Label:        security.DetectorLabel(t),
+				AgentType:    ev.AgentType,
+				SessionID:    ev.SessionID,
+				SessionTitle: ev.SessionTitle,
+				SourcePath:   ev.SourcePath,
+				Count:        1,
+			}
+			s.redactionHits = append(s.redactionHits, hit)
+			if len(s.redactionHits) > 100 {
+				s.redactionHits = s.redactionHits[len(s.redactionHits)-100:]
+			}
 		}
 	}
 
-	// Update risk counters.
+	// Update risk counters separated by domain (security vs operational).
 	if model.RiskRank(ev.RiskLevel) >= model.RiskRank(model.RiskWarn) {
 		s.alertsBySeverity[string(ev.RiskLevel)]++
+		highestSec := ""
+		hasOp := false
 		for _, r := range ev.RiskRules {
 			s.alertsByCategory[r.Category]++
+			if r.Domain == "operational" {
+				hasOp = true
+			} else {
+				if highestSec == "" || model.RiskRank(r.Severity) > model.RiskRank(model.RiskLevel(highestSec)) {
+					highestSec = string(r.Severity)
+				}
+			}
+		}
+		if highestSec != "" {
+			s.secAlertsBySev[highestSec]++
+		} else if hasOp {
+			s.opAlertsTotal++
 		}
 	}
 
@@ -254,8 +288,13 @@ func (s *Store) Append(ev model.Event) model.Event {
 		if model.RiskRank(ev.RiskLevel) >= model.RiskRank(model.RiskHigh) {
 			sess.AlertCount++
 		}
-		if model.RiskRank(ev.RiskLevel) > model.RiskRank(sess.HighestRisk) {
-			sess.HighestRisk = ev.RiskLevel
+		if hasSecurityRule(ev.RiskRules) {
+			secMax := highestSecurityRisk(ev.RiskRules)
+			if model.RiskRank(secMax) > model.RiskRank(sess.HighestRisk) {
+				sess.HighestRisk = secMax
+			}
+		} else if model.RiskRank(ev.RiskLevel) > model.RiskRank(sess.HighestRisk) && sess.HighestRisk == model.RiskInfo {
+			sess.HighestRisk = model.RiskWarn
 		}
 		// Deduplicate token attribution per step index.
 		if ev.InputTokens > 0 || ev.OutputTokens > 0 || ev.CacheReadTokens > 0 {
@@ -470,25 +509,37 @@ func (s *Store) postureLocked() model.SecurityPosture {
 	for k, v := range s.alertsBySeverity {
 		sev[k] = v
 	}
+	secSev := make(map[string]int, len(s.secAlertsBySev))
+	for k, v := range s.secAlertsBySev {
+		secSev[k] = v
+	}
 	cat := make(map[string]int, len(s.alertsByCategory))
 	for k, v := range s.alertsByCategory {
 		cat[k] = v
 	}
+	hits := make([]model.RedactionHit, 0, len(s.redactionHits))
+	for i := len(s.redactionHits) - 1; i >= 0; i-- {
+		hits = append(hits, s.redactionHits[i])
+	}
 	return model.SecurityPosture{
-		ListeningPorts:       0,
-		OutboundBlocked:      true,
-		ReadOnlyMode:         true,
-		CSPMode:              "SHA-256 Strict",
-		StyleHash:            s.styleHash,
-		ScriptHash:           s.scriptHash,
-		ZeroWinLoader:        s.zeroWinLoader,
-		SecretsRedactedTotal: s.secretsTotal,
-		RedactionByType:      redByType,
-		AlertsBySeverity:     sev,
-		AlertsByCategory:     cat,
-		EngineVersion:        s.engineVersion,
-		DemoMode:             s.demoMode,
-		DevToolsEnabled:      s.devToolsEnabled,
+		ListeningPorts:           0,
+		OutboundBlocked:          true,
+		ReadOnlyMode:             true,
+		CSPMode:                  "SHA-256 Strict",
+		StyleHash:                s.styleHash,
+		ScriptHash:               s.scriptHash,
+		ZeroWinLoader:            s.zeroWinLoader,
+		SecretsRedactedTotal:     s.secretsTotal,
+		RedactionByType:          redByType,
+		RedactionHits:            hits,
+		DetectorCatalog:          security.DetectorCatalog(),
+		AlertsBySeverity:         sev,
+		SecurityAlertsBySeverity: secSev,
+		OperationalAlertsTotal:   s.opAlertsTotal,
+		AlertsByCategory:         cat,
+		EngineVersion:            s.engineVersion,
+		DemoMode:                 s.demoMode,
+		DevToolsEnabled:          s.devToolsEnabled,
 	}
 }
 
@@ -553,7 +604,13 @@ func (s *Store) QueryEvents(filter model.EventFilter, compactBody bool) []model.
 		if len(kindSet) > 0 && !kindSet[ev.Kind] {
 			continue
 		}
+		if filter.ExactRisk != "" && ev.RiskLevel != filter.ExactRisk {
+			continue
+		}
 		if minRank > 0 && model.RiskRank(ev.RiskLevel) < minRank {
+			continue
+		}
+		if filter.Domain != "" && !matchesDomain(ev.RiskRules, filter.Domain) {
 			continue
 		}
 		if searchRe != nil {
@@ -715,4 +772,40 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func matchesDomain(rules []model.RiskMatch, domain string) bool {
+	want := strings.ToLower(strings.TrimSpace(domain))
+	for _, r := range rules {
+		d := r.Domain
+		if d == "" {
+			d = "security"
+		}
+		if strings.ToLower(d) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSecurityRule(rules []model.RiskMatch) bool {
+	for _, r := range rules {
+		if r.Domain != "operational" {
+			return true
+		}
+	}
+	return false
+}
+
+func highestSecurityRisk(rules []model.RiskMatch) model.RiskLevel {
+	best := model.RiskInfo
+	for _, r := range rules {
+		if r.Domain == "operational" {
+			continue
+		}
+		if model.RiskRank(r.Severity) > model.RiskRank(best) {
+			best = r.Severity
+		}
+	}
+	return best
 }

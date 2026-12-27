@@ -3,8 +3,8 @@
 
   // SECURITY INVARIANT:
   // Every string originating from agent logs, transcripts, commands, or thinking traces
-  // is treated as hostile untrusted input. Never assign untrusted content to innerHTML.
-  // Construct all UI strictly via createElement() + textContent.
+  // is treated as hostile untrusted input. All DOM nodes are built exclusively via
+  // document.createElement() + textContent (zero unsafe HTML sinks).
 
   const state = {
     view: 'feed',
@@ -15,17 +15,35 @@
     commands: [],
     sources: [],
     sparkline: [],
-    posture: { listening_ports: 0, csp_mode: 'SHA-256 Strict', alerts_by_severity: {}, redaction_by_type: {} },
+    posture: {
+      listening_ports: 0,
+      csp_mode: 'SHA-256 Strict',
+      alerts_by_severity: {},
+      security_alerts_by_severity: {},
+      operational_alerts_total: 0,
+      redaction_by_type: {},
+      redaction_hits: [],
+      detector_catalog: [],
+    },
     totalStored: 0,
     selectedSession: '',
     activeKind: 'ALL',
+    activeExactRisk: '',
     search: '',
     liveTail: true,
     selectedEventId: null,
     selectedEventDetail: null,
     inspectorTab: 'overview',
+    expandedEventIds: new Set(),
+    expandedRiskGroups: new Set(),
+    expandedHitGroups: new Set(),
+    expandedProcPids: new Set(),
+    showCleanDetectors: false,
+    secDomain: 'security',
+    secExactRisk: '',
     flagged: [],
     paletteItems: [],
+    fleetSearch: '',
   };
 
   let rpcSeq = 1;
@@ -75,6 +93,15 @@
     toastTimer = setTimeout(() => t.classList.add('hidden'), 3600);
   }
 
+  async function copyString(text, label) {
+    try {
+      await rpc('copyText', { text: String(text || '') });
+      showToast('Copied ' + label + ' to clipboard');
+    } catch (err) {
+      showToast('Copy failed: ' + err.message);
+    }
+  }
+
   // ---- Native WebView2 COM IPC (zero HTTP, zero localhost ports) ----
   function rpc(method, payload) {
     return new Promise((resolve, reject) => {
@@ -102,7 +129,6 @@
         try { msg = JSON.parse(msg); } catch { return; }
       }
       if (!msg || typeof msg !== 'object') return;
-      // Ignore raw echoed requests from go-webview2's MessageReceived echo.
       if (msg.type === 'response' && msg.id && pendingRPC.has(msg.id)) {
         const entry = pendingRPC.get(msg.id);
         pendingRPC.delete(msg.id);
@@ -116,42 +142,68 @@
     });
   }
 
+  function secSev() {
+    return state.posture.security_alerts_by_severity || state.posture.alerts_by_severity || {};
+  }
+
+  function runtimeCount() {
+    const types = new Set();
+    for (const s of state.sessions) types.add(s.agent_type || 'custom');
+    return types.size;
+  }
+
   function updateWhisper() {
-    const sev = state.posture.alerts_by_severity || {};
-    const crit = sev.critical || 0;
+    const sSev = secSev();
+    const crit = sSev.critical || 0;
     const red = state.posture.secrets_redacted_total || 0;
     let txt = 'All agents behaving. Suspiciously quiet...';
-    if (crit > 0) txt = 'YOLO maneuver detected — ' + crit + ' critical flag(s) caught';
-    else if (red > 0) txt = 'Shielded ' + red + ' secret(s) before they hit your eyes';
+    if (crit > 0) txt = crit + ' critical security flag(s) — click SEC FLAGS to inspect';
+    else if (red > 0) txt = red + ' cleartext pattern(s) masked in UI — click SECRETS';
     else if (state.counts.thinking > 0) txt = 'Brainwaves intercepted (' + fmtNum(state.counts.thinking) + ' traces)';
     $('status-whisper').textContent = txt;
   }
 
   function updateKPIs() {
-    const activeAgents = state.sessions.filter((s) => s.status === 'active').length;
-    const sev = state.posture.alerts_by_severity || {};
-    const totalFlags = (sev.critical || 0) + (sev.high || 0) + (sev.warn || 0);
+    const sSev = secSev();
+    const allSev = state.posture.alerts_by_severity || {};
+    const secTotal = (sSev.critical || 0) + (sSev.high || 0) + (sSev.warn || 0);
+    const secHiCrit = (sSev.critical || 0) + (sSev.high || 0);
+    const redTotal = Number(state.posture.secrets_redacted_total || 0);
     let obsTok = 0;
     for (const s of state.sessions) obsTok += (s.input_tokens || 0) + (s.output_tokens || 0);
 
-    $('kpi-agents').textContent = String(activeAgents || state.sessions.length);
+    $('kpi-agents').textContent = runtimeCount() + ' · ' + state.sessions.length;
     $('kpi-events').textContent = fmtNum(state.counts.total);
-    $('kpi-risks').textContent = fmtNum(totalFlags);
-    $('kpi-redacted').textContent = fmtNum(state.posture.secrets_redacted_total || 0);
+
+    const riskEl = $('kpi-risks');
+    riskEl.textContent = fmtNum(secTotal);
+    riskEl.className = 'kpi-val ' + (sSev.critical > 0 ? 'kpi-crit' : secTotal > 0 ? 'kpi-warn' : 'kpi-emerald');
+
+    const redEl = $('kpi-redacted');
+    if (redTotal > 0) {
+      redEl.textContent = fmtNum(redTotal) + ' IN LOGS';
+      redEl.className = 'kpi-val kpi-warn';
+    } else {
+      redEl.textContent = '0 CLEAN';
+      redEl.className = 'kpi-val kpi-emerald';
+    }
+
     $('kpi-tokens').textContent = fmtNum(obsTok);
-    $('buffer-meter').textContent = state.totalStored.toLocaleString() + ' / 50,000 buffered';
+    $('buffer-meter').textContent = state.totalStored.toLocaleString() + ' / 50,000 buffered ↗';
 
     $('fc-all').textContent = fmtNum(state.counts.total);
     $('fc-action').textContent = fmtNum(state.counts.actions);
     $('fc-exec').textContent = fmtNum(state.counts.exec);
     $('fc-thinking').textContent = fmtNum(state.counts.thinking);
     $('fc-log').textContent = fmtNum(state.counts.logs);
-    $('fc-alerts').textContent = fmtNum((sev.critical || 0) + (sev.high || 0) + (sev.warn || 0));
+
+    $('rc-crit').textContent = fmtNum(allSev.critical || 0);
+    $('rc-high').textContent = fmtNum(allSev.high || 0);
+    $('rc-warn').textContent = fmtNum(allSev.warn || 0);
 
     const badge = $('nav-alert-badge');
-    const hiCrit = (sev.critical || 0) + (sev.high || 0);
-    if (hiCrit > 0) {
-      badge.textContent = String(hiCrit);
+    if (secHiCrit > 0) {
+      badge.textContent = String(secHiCrit);
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
@@ -161,7 +213,7 @@
   }
 
   // ---- Live 60s Canvas Heartbeat ----
-  function drawSparkline() {
+  function drawSparkline(hoverIdx) {
     const canvas = $('heartbeat-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -169,7 +221,6 @@
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle baseline grid
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -188,6 +239,10 @@
     for (let i = 0; i < data.length; i++) {
       const b = data[i];
       const x = i * barW;
+      if (i === hoverIdx) {
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+        ctx.fillRect(x, 0, barW, h);
+      }
       let y = h - 2;
       const drawSeg = (val, color) => {
         if (!val) return;
@@ -215,7 +270,7 @@
     allTop.appendChild(el('span', 'sess-title', 'ALL FLEET'));
     allBtn.appendChild(allTop);
     const allSub = el('div', 'sess-sub');
-    allSub.appendChild(el('span', '', state.sessions.length + ' session(s)'));
+    allSub.appendChild(el('span', '', runtimeCount() + ' runtime(s) · ' + state.sessions.length + ' sess'));
     allSub.appendChild(el('span', '', fmtNum(state.counts.total) + ' ev'));
     allBtn.appendChild(allSub);
     allBtn.addEventListener('click', () => {
@@ -259,7 +314,7 @@
     }
   }
 
-  // ---- Pure-DOM Event Stream ----
+  // ---- Pure-DOM Event Stream with Inline Expand ----
   function renderStream() {
     const host = $('event-stream');
     clearNode(host);
@@ -271,8 +326,21 @@
 
     const frag = document.createDocumentFragment();
     for (const ev of state.events) {
-      const row = el('button', 'ev-row kind-' + ev.kind + ' risk-' + (ev.risk_level || 'info') + (state.selectedEventId === ev.id ? ' selected' : ''));
-      row.type = 'button';
+      const expanded = state.expandedEventIds.has(ev.id);
+      const wrap = el('div', 'ev-wrap kind-' + ev.kind + ' risk-' + (ev.risk_level || 'info') + (state.selectedEventId === ev.id ? ' selected' : ''));
+      const row = el('div', 'ev-row');
+
+      const expBtn = el('button', 'ev-expand-btn', expanded ? '▾' : '▸');
+      expBtn.type = 'button';
+      expBtn.title = expanded ? 'Collapse preview' : 'Expand quick preview';
+      expBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.expandedEventIds.has(ev.id)) state.expandedEventIds.delete(ev.id);
+        else state.expandedEventIds.add(ev.id);
+        renderStream();
+      });
+      row.appendChild(expBtn);
+
       row.appendChild(el('span', 'ev-time', fmtTime(ev.timestamp)));
       row.appendChild(el('span', 'ev-kind-chip chip-' + ev.kind, ev.kind));
 
@@ -285,7 +353,7 @@
       row.appendChild(main);
 
       const badges = el('div', 'ev-badges');
-      if (ev.redacted_count > 0) badges.appendChild(el('span', 'mini-pill pill-emerald', '🛡 ' + ev.redacted_count));
+      if (ev.redacted_count > 0) badges.appendChild(el('span', 'mini-pill pill-amber', 'MASKED ' + ev.redacted_count));
       if (ev.exit_code !== undefined && ev.exit_code !== null) {
         badges.appendChild(el('span', 'mini-pill ' + (ev.exit_code === 0 ? 'pill-emerald' : 'pill-warn'), 'exit ' + ev.exit_code));
       }
@@ -295,7 +363,21 @@
       row.appendChild(badges);
 
       row.addEventListener('click', () => selectEvent(ev.id));
-      frag.appendChild(row);
+      wrap.appendChild(row);
+
+      if (expanded) {
+        const peek = el('div', 'ev-peek');
+        if (ev.risk_rules && ev.risk_rules.length) {
+          for (const r of ev.risk_rules) {
+            peek.appendChild(el('div', 'accent-amber', r.rule_id + ' · ' + (r.summary || r.title)));
+          }
+        }
+        if (ev.command) peek.appendChild(el('div', 'ev-peek-cmd', ev.command));
+        else if (ev.body) peek.appendChild(el('div', 'ev-peek-cmd', ev.body));
+        else peek.appendChild(el('div', '', 'Click row to inspect full details in the right panel.'));
+        wrap.appendChild(peek);
+      }
+      frag.appendChild(wrap);
     }
     host.appendChild(frag);
     $('btn-load-more').classList.toggle('hidden', state.events.length < 250);
@@ -309,13 +391,11 @@
       state.selectedEventDetail = full;
       renderInspector();
     } catch {
-      const fallback = state.events.find((e) => e.id === id) || null;
-      state.selectedEventDetail = fallback;
+      state.selectedEventDetail = state.events.find((e) => e.id === id) || null;
       renderInspector();
     }
   }
 
-  // ---- Pure-DOM JSON Syntax Highlighter (ZERO innerHTML) ----
   function renderJsonTree(obj) {
     const pre = el('pre', 'code-block');
     const appendText = (cls, txt) => {
@@ -364,7 +444,7 @@
     clearNode(host);
     const ev = state.selectedEventDetail;
     if (!ev) {
-      host.appendChild(el('div', 'empty-state', 'Select any event to inspect its redacted payload, thinking trace, and deterministic risk audit.'));
+      host.appendChild(el('div', 'empty-state', 'Select any event to inspect its redacted payload, thinking trace, and plain-English risk audit.'));
       return;
     }
 
@@ -384,9 +464,23 @@
       addKV('MODEL', ev.model);
       addKV('EXIT CODE', ev.exit_code !== undefined && ev.exit_code !== null ? String(ev.exit_code) : '');
       addKV('RISK LEVEL', (ev.risk_level || 'info').toUpperCase());
-      addKV('REDACTED', ev.redacted_count ? ev.redacted_count + ' (' + (ev.redacted_types || []).join(', ') + ')' : '0');
+      addKV('MASKED SECRETS', ev.redacted_count ? ev.redacted_count + ' (' + (ev.redacted_types || []).join(', ') + ')' : '0 (clean)');
       addKV('SOURCE', ev.source_path);
       host.appendChild(grid);
+
+      if (ev.risk_rules && ev.risk_rules.length) {
+        host.appendChild(el('div', 'kv-key', 'WHY IT FLAGGED'));
+        for (const r of ev.risk_rules) {
+          const card = el('div', 'risk-card' + (r.severity === 'warn' ? ' warn' : ''));
+          const head = el('div', 'risk-card-head');
+          head.appendChild(el('span', '', r.rule_id + ' · ' + r.title));
+          head.appendChild(el('span', 'mini-pill pill-' + r.severity, (r.domain === 'operational' ? 'OP · ' : '') + r.severity.toUpperCase()));
+          card.appendChild(head);
+          card.appendChild(el('div', 'risk-card-desc', r.summary || r.description));
+          if (r.advice) card.appendChild(el('div', 'risk-advice', 'Check: ' + r.advice));
+          host.appendChild(card);
+        }
+      }
 
       if (ev.command) {
         host.appendChild(el('div', 'kv-key', 'COMMAND LINE'));
@@ -421,34 +515,44 @@
       return;
     }
 
-    // risk tab
+    // Risk Audit Tab
     const rules = ev.risk_rules || [];
     if (!rules.length) {
-      const ok = el('div', 'source-card');
-      ok.appendChild(el('div', 'mini-pill pill-emerald', 'CLEAN · NO RULES TRIGGERED'));
-      ok.appendChild(el('div', 'risk-card-desc', 'This event passed all zero-token deterministic checks without raising warnings.'));
+      const ok = el('div', 'shield-banner clean');
+      ok.appendChild(el('div', 'shield-banner-title', 'CLEAN · NO RULES TRIGGERED'));
+      ok.appendChild(el('div', '', 'Passed all zero-token deterministic security and operational checks.'));
       host.appendChild(ok);
     } else {
       for (const r of rules) {
         const card = el('div', 'risk-card' + (r.severity === 'warn' ? ' warn' : ''));
         const head = el('div', 'risk-card-head');
         head.appendChild(el('span', '', r.rule_id + ' · ' + r.title));
-        head.appendChild(el('span', 'mini-pill pill-' + r.severity, r.severity.toUpperCase()));
+        head.appendChild(el('span', 'mini-pill pill-' + r.severity, (r.domain === 'operational' ? 'OP · ' : '') + r.severity.toUpperCase()));
         card.appendChild(head);
-        card.appendChild(el('div', 'risk-card-desc', r.description));
-        if (r.evidence) card.appendChild(el('div', 'risk-evidence', r.evidence));
+        card.appendChild(el('div', 'risk-card-desc', r.summary || r.description));
+        if (r.evidence) card.appendChild(el('div', 'risk-evidence', 'Matched: ' + r.evidence));
+        if (r.advice) card.appendChild(el('div', 'risk-advice', 'Recommended check: ' + r.advice));
         host.appendChild(card);
       }
     }
     if (ev.redacted_count > 0) {
-      const sh = el('div', 'source-card');
-      sh.appendChild(el('div', 'mini-pill pill-emerald', 'SECRET SHIELD ACTIVE · ' + ev.redacted_count + ' SCRUBBED'));
-      sh.appendChild(el('div', 'risk-card-desc', 'Matched patterns replaced in Go memory prior to display: ' + (ev.redacted_types || []).join(', ')));
+      const sh = el('div', 'shield-banner found');
+      sh.appendChild(el('div', 'shield-banner-title', 'CLEARTEXT PATTERN MASKED IN UI (' + ev.redacted_count + ')'));
+      sh.appendChild(el('div', '', 'Detected in source log: ' + (ev.redacted_types || []).join(', ') + '. Raw text was scrubbed before entering memory and is still inside the source file below.'));
+      if (ev.source_path) sh.appendChild(el('div', 'hit-path', ev.source_path));
       host.appendChild(sh);
     }
   }
 
-  // ---- View 2: Executables & Radar ----
+  // ---- View 2: Executables & Radar (Click to Expand / Filter) ----
+  const categoryDesc = {
+    agent_runtime: 'Primary AI agent host or language server process.',
+    shell: 'Command shell spawned to execute agent commands.',
+    interpreter: 'Script runtime (Python/Node/Go/uv) running local code.',
+    network: 'Network client/tunnel binary invoked by an agent.',
+    tool: 'Developer CLI or helper executable.',
+  };
+
   function renderRadar() {
     const pHost = $('process-tree');
     clearNode(pHost);
@@ -456,7 +560,7 @@
     if (!state.processes.length) {
       pHost.appendChild(el('div', 'empty-state', 'No matching local agent runtimes detected right now.'));
     } else {
-      const pidSet = new Set(state.processes.map((p) => p.pid));
+      const byPid = new Map(state.processes.map((p) => [p.pid, p]));
       let maxMem = 128;
       for (const p of state.processes) if (p.memory_mb > maxMem) maxMem = p.memory_mb;
       const sorted = [...state.processes].sort((a, b) => {
@@ -464,10 +568,14 @@
         return b.memory_mb - a.memory_mb;
       });
       for (const p of sorted) {
-        const isChild = pidSet.has(p.ppid) && !p.is_agent;
-        const row = el('div', 'proc-row' + (isChild ? ' child' : ''));
+        const parent = byPid.get(p.ppid);
+        const isChild = !!parent && !p.is_agent;
+        const expanded = state.expandedProcPids.has(p.pid);
+        const card = el('div', 'proc-card' + (isChild ? ' child' : ''));
+        const row = el('button', 'proc-row');
+        row.type = 'button';
         const nameWrap = el('div', '');
-        nameWrap.appendChild(el('span', '', p.name + '  '));
+        nameWrap.appendChild(el('span', '', (expanded ? '▾ ' : '▸ ') + p.name + '  '));
         if (p.is_new) nameWrap.appendChild(el('span', 'mini-pill pill-cyan', 'NEW'));
         row.appendChild(nameWrap);
         row.appendChild(el('span', 'mini-pill ' + (p.category === 'shell' ? 'pill-warn' : p.is_agent ? 'pill-cyan' : 'pill-violet'), p.category));
@@ -480,7 +588,25 @@
         bw.appendChild(bar);
         memBox.appendChild(bw);
         row.appendChild(memBox);
-        pHost.appendChild(row);
+        row.addEventListener('click', () => {
+          if (state.expandedProcPids.has(p.pid)) state.expandedProcPids.delete(p.pid);
+          else state.expandedProcPids.add(p.pid);
+          renderRadar();
+        });
+        card.appendChild(row);
+        if (expanded) {
+          const det = el('div', 'proc-detail');
+          const txt = el('div', '');
+          txt.appendChild(el('div', '', categoryDesc[p.category] || 'Child process tracked under agent tree.'));
+          txt.appendChild(el('div', 'pane-meta', 'PPID ' + p.ppid + (parent ? ' (' + parent.name + ')' : '') + ' · First seen ' + fmtTime(p.first_seen)));
+          det.appendChild(txt);
+          const cp = el('button', 'mini-btn', 'COPY PID');
+          cp.type = 'button';
+          cp.addEventListener('click', (e) => { e.stopPropagation(); copyString(String(p.pid), 'PID ' + p.pid); });
+          det.appendChild(cp);
+          card.appendChild(det);
+        }
+        pHost.appendChild(card);
       }
     }
 
@@ -491,83 +617,245 @@
       cHost.appendChild(el('div', 'empty-state', 'No shell commands executed yet.'));
     } else {
       for (const c of state.commands) {
-        const row = el('div', 'cmd-row');
+        const row = el('button', 'cmd-row');
+        row.type = 'button';
+        row.title = 'Click to filter Live Feed to this command';
         row.appendChild(el('span', 'cmd-count-box', c.count + 'x'));
         const mid = el('div', '');
         mid.appendChild(el('div', 'cmd-text', c.command));
-        mid.appendChild(el('div', 'ev-meta', (c.binary || 'cmd') + ' · ' + c.last_agent + ' · ' + fmtTime(c.last_seen)));
+        mid.appendChild(el('div', 'ev-meta', (c.binary || 'cmd') + ' · ' + c.last_agent + ' · ' + fmtTime(c.last_seen) + ' · Click to filter ↗'));
         row.appendChild(mid);
         row.appendChild(el('span', 'mini-pill ' + (c.highest_risk && c.highest_risk !== 'info' ? 'pill-' + c.highest_risk : 'pill-emerald'), (c.highest_risk || 'info').toUpperCase()));
+        row.addEventListener('click', () => {
+          state.selectedSession = '';
+          state.activeKind = 'EXEC';
+          state.activeExactRisk = '';
+          state.search = c.binary || c.command.slice(0, 32);
+          $('search-input').value = state.search;
+          syncFilterButtons();
+          switchView('feed');
+          renderFleet();
+          refreshQuery(false);
+        });
         cHost.appendChild(row);
       }
     }
   }
 
-  // ---- View 3: Security Matrix ----
+  // ---- View 3: Security Matrix (Grouped, Plain-English, Provenance-First) ----
   function renderSecurity() {
-    const sev = state.posture.alerts_by_severity || {};
+    const sSev = secSev();
+    const opTotal = Number(state.posture.operational_alerts_total || 0);
+    const redTotal = Number(state.posture.secrets_redacted_total || 0);
+    const secTotal = (sSev.critical || 0) + (sSev.high || 0) + (sSev.warn || 0);
+
+    $('dc-sec').textContent = fmtNum(secTotal);
+    $('dc-op').textContent = fmtNum(opTotal);
+    document.querySelectorAll('.dtab').forEach((b) => b.classList.toggle('active', b.dataset.domain === state.secDomain));
+
     const tHost = $('sec-tiles');
     clearNode(tHost);
     const tiles = [
-      ['CRITICAL FLAGS', sev.critical || 0, 'var(--crimson)'],
-      ['HIGH FLAGS', sev.high || 0, '#fb7185'],
-      ['WARN FLAGS', sev.warn || 0, 'var(--amber)'],
-      ['SECRETS SHIELDED', state.posture.secrets_redacted_total || 0, 'var(--emerald)'],
+      { key: 'critical', lbl: 'CRITICAL SECURITY', sub: 'Click to filter triage', val: sSev.critical || 0, color: 'var(--crimson)' },
+      { key: 'high', lbl: 'HIGH SECURITY', sub: 'Click to filter triage', val: sSev.high || 0, color: '#fb7185' },
+      { key: 'warn', lbl: 'SECURITY WARNINGS', sub: '+ ' + opTotal + ' operational err', val: sSev.warn || 0, color: 'var(--amber)' },
+      { key: 'secrets', lbl: 'CLEARTEXT IN LOGS', sub: redTotal > 0 ? 'Masked in UI — see right →' : 'Zero secrets detected', val: redTotal, color: redTotal > 0 ? 'var(--amber)' : 'var(--emerald)' },
     ];
-    for (const [lbl, val, color] of tiles) {
-      const tile = el('div', 'sec-tile');
-      const v = el('div', 'sec-tile-val', fmtNum(val));
-      v.style.color = color;
-      tile.appendChild(v);
-      tile.appendChild(el('div', 'sec-tile-lbl', lbl));
-      tHost.appendChild(tile);
+    for (const t of tiles) {
+      const btn = el('button', 'sec-tile' + (state.secExactRisk === t.key ? ' active' : ''));
+      btn.type = 'button';
+      const v = el('div', 'sec-tile-val', fmtNum(t.val));
+      v.style.color = t.color;
+      btn.appendChild(v);
+      btn.appendChild(el('div', 'sec-tile-lbl', t.lbl));
+      btn.appendChild(el('div', 'sec-tile-sub', t.sub));
+      btn.addEventListener('click', () => {
+        if (t.key === 'secrets') {
+          const card = $('secret-shield-card');
+          card.classList.add('flash-highlight');
+          setTimeout(() => card.classList.remove('flash-highlight'), 1400);
+          return;
+        }
+        state.secDomain = 'security';
+        state.secExactRisk = state.secExactRisk === t.key ? '' : t.key;
+        loadSecurityMatrix();
+      });
+      tHost.appendChild(btn);
     }
 
+    // Group repeated alerts (RuleID + Title + SessionID) so loops never bury real findings.
     const fHost = $('flagged-table');
     clearNode(fHost);
-    $('flagged-count').textContent = String(state.flagged.length);
-    if (!state.flagged.length) {
-      fHost.appendChild(el('div', 'empty-state', 'Zero flagged events. Suspiciously disciplined agents today.'));
+    const items = state.flagged.filter((ev) => !state.secExactRisk || ev.risk_level === state.secExactRisk);
+    if (!items.length) {
+      fHost.appendChild(el('div', 'empty-state', state.secDomain === 'security' ? 'Zero matching security risks. Clean posture.' : 'No matching operational errors.'));
     } else {
-      for (const ev of state.flagged) {
-        const row = el('button', 'flag-row');
-        row.type = 'button';
-        row.appendChild(el('span', 'mini-pill pill-' + ev.risk_level, ev.risk_level.toUpperCase()));
-        const mid = el('div', 'ev-main');
-        mid.appendChild(el('div', 'ev-title', ev.title));
-        const ruleIds = (ev.risk_rules || []).map((r) => r.rule_id).join(', ');
-        mid.appendChild(el('div', 'ev-meta', ev.agent_type + ' · ' + (ruleIds || ev.kind)));
-        row.appendChild(mid);
-        row.appendChild(el('span', 'ev-time', fmtTime(ev.timestamp)));
-        row.addEventListener('click', () => {
-          switchView('feed');
-          selectEvent(ev.id);
+      const groups = new Map();
+      for (const ev of items) {
+        const primaryRule = (ev.risk_rules && ev.risk_rules[0]) || {
+          rule_id: 'FLAG',
+          title: ev.title,
+          summary: ev.title,
+          description: '',
+          advice: 'Inspect the event payload for full context.',
+          domain: 'security',
+        };
+        const gKey = primaryRule.rule_id + '|' + ev.session_id + '|' + (ev.command || ev.title).slice(0, 60);
+        if (!groups.has(gKey)) {
+          groups.set(gKey, { key: gKey, rule: primaryRule, latest: ev, count: 0 });
+        }
+        groups.get(gKey).count++;
+      }
+
+      for (const g of groups.values()) {
+        const expanded = state.expandedRiskGroups.has(g.key);
+        const ev = g.latest;
+        const r = g.rule;
+        const card = el('div', 'risk-group-card sev-' + ev.risk_level);
+        const head = el('button', 'risk-group-head');
+        head.type = 'button';
+        head.appendChild(el('span', 'mini-pill pill-' + ev.risk_level, ev.risk_level.toUpperCase()));
+
+        const mid = el('div', '');
+        mid.appendChild(el('div', 'risk-group-title', r.title || ev.title));
+        mid.appendChild(el('div', 'risk-group-summary', r.summary || ev.title));
+        mid.appendChild(el('div', 'ev-meta', r.rule_id + ' · ' + ev.agent_type + ' · ' + (ev.session_title || ev.session_id) + ' · ' + fmtTime(ev.timestamp)));
+        head.appendChild(mid);
+
+        const right = el('div', 'risk-group-right');
+        if (g.count > 1) right.appendChild(el('span', 'mini-pill pill-muted', '×' + g.count));
+        right.appendChild(el('span', 'pane-meta', expanded ? '▾' : '▸'));
+        head.appendChild(right);
+
+        head.addEventListener('click', () => {
+          if (state.expandedRiskGroups.has(g.key)) state.expandedRiskGroups.delete(g.key);
+          else state.expandedRiskGroups.add(g.key);
+          renderSecurity();
         });
-        fHost.appendChild(row);
+        card.appendChild(head);
+
+        if (expanded) {
+          const body = el('div', 'risk-group-body');
+          body.appendChild(el('div', 'risk-card-desc', 'Why it flagged: ' + (r.summary || r.description || ev.title)));
+          if (r.evidence) body.appendChild(el('div', 'risk-evidence', 'Matched pattern: ' + r.evidence));
+          if (r.advice) body.appendChild(el('div', 'risk-advice', 'Recommended check: ' + r.advice));
+          if (ev.command) body.appendChild(el('pre', 'code-block', ev.command));
+          const btnRow = el('div', 'risk-btn-row');
+          const inspectBtn = el('button', 'mini-btn', 'INSPECT IN LIVE FEED →');
+          inspectBtn.type = 'button';
+          inspectBtn.addEventListener('click', () => {
+            switchView('feed');
+            selectEvent(ev.id);
+          });
+          const copyBtn = el('button', 'mini-btn', 'COPY REDACTED BRIEF');
+          copyBtn.type = 'button';
+          copyBtn.addEventListener('click', () => {
+            const brief = `[${ev.risk_level.toUpperCase()}] ${r.rule_id} - ${r.title}\nAgent: ${ev.agent_type} (${ev.session_title || ev.session_id})\nSummary: ${r.summary || ''}\nEvidence: ${r.evidence || ''}\nAdvice: ${r.advice || ''}\nCommand: ${ev.command || ev.title}`;
+            copyString(brief, 'redacted risk brief');
+          });
+          btnRow.appendChild(inspectBtn);
+          btnRow.appendChild(copyBtn);
+          body.appendChild(btnRow);
+          card.appendChild(body);
+        }
+        fHost.appendChild(card);
       }
     }
 
+    // Crystal-Clear Secret Shield Provenance Panel
     const rHost = $('redaction-breakdown');
     clearNode(rHost);
+    const hits = state.posture.redaction_hits || [];
+    const catalog = state.posture.detector_catalog || [];
     const byType = state.posture.redaction_by_type || {};
-    const keys = Object.keys(byType).sort((a, b) => byType[b] - byType[a]);
-    if (!keys.length) {
-      rHost.appendChild(el('div', 'empty-state', 'No secrets detected in watched logs so far. Redaction engine standing guard.'));
+
+    if (redTotal === 0) {
+      const b = el('div', 'shield-banner clean');
+      b.appendChild(el('div', 'shield-banner-title', 'NO CLEARTEXT SECRETS FOUND'));
+      b.appendChild(el('div', '', 'All ' + (catalog.length || 13) + ' local secret detectors are armed and actively scanning. Zero raw passwords, tokens, or keys were detected in watched logs.'));
+      rHost.appendChild(b);
     } else {
-      let max = 1;
-      for (const k of keys) if (byType[k] > max) max = byType[k];
-      for (const k of keys) {
-        const item = el('div', 'shield-bar-row');
-        const head = el('div', 'shield-bar-head');
-        head.appendChild(el('span', '', k));
-        head.appendChild(el('span', 'accent-cyan', String(byType[k])));
-        item.appendChild(head);
-        const bw = el('div', 'ram-bar-wrap');
-        const bar = el('div', 'ram-bar');
-        bar.style.width = Math.max(8, (byType[k] / max) * 100) + '%';
-        bw.appendChild(bar);
-        item.appendChild(bw);
-        rHost.appendChild(item);
+      const b = el('div', 'shield-banner found');
+      b.appendChild(el('div', 'shield-banner-title', 'CLEARTEXT PATTERNS FOUND IN SOURCE LOGS (MASKED IN UI)'));
+      b.appendChild(el('div', '', 'AgentStalker masked ' + redTotal + ' match(es) before displaying them here. The original raw text still exists on disk inside the source file(s) below (may be real keys to rotate or test/demo fixtures).'));
+      rHost.appendChild(b);
+
+      rHost.appendChild(el('div', 'shield-section-title', 'DETECTED IN SOURCE LOGS · EXPAND TO TRACE FILE'));
+      const hitsByType = new Map();
+      for (const h of hits) {
+        if (!hitsByType.has(h.rule_type)) hitsByType.set(h.rule_type, []);
+        hitsByType.get(h.rule_type).push(h);
+      }
+      const detectedTypes = Object.keys(byType).sort((a, b) => byType[b] - byType[a]);
+      for (const ruleType of detectedTypes) {
+        const list = hitsByType.get(ruleType) || [];
+        const label = (list[0] && list[0].label) || ruleType;
+        const expanded = state.expandedHitGroups.has(ruleType);
+        const card = el('div', 'hit-group-card');
+        const head = el('button', 'hit-group-head');
+        head.type = 'button';
+        head.appendChild(el('span', '', (expanded ? '▾ ' : '▸ ') + label + ' (' + ruleType + ')'));
+        head.appendChild(el('span', 'mini-pill pill-warn', byType[ruleType] + ' HIT(S)'));
+        head.addEventListener('click', () => {
+          if (state.expandedHitGroups.has(ruleType)) state.expandedHitGroups.delete(ruleType);
+          else state.expandedHitGroups.add(ruleType);
+          renderSecurity();
+        });
+        card.appendChild(head);
+
+        if (expanded) {
+          const hl = el('div', 'hit-list');
+          if (!list.length) {
+            hl.appendChild(el('div', 'pane-meta', 'Older hit rotated out of the 100-entry provenance buffer.'));
+          } else {
+            for (const item of list.slice(0, 12)) {
+              const row = el('div', 'hit-item');
+              row.appendChild(el('div', '', item.agent_type + ' · ' + (item.session_title || item.session_id) + ' · ' + fmtTime(item.timestamp)));
+              if (item.source_path) row.appendChild(el('div', 'hit-path', item.source_path));
+              const btns = el('div', 'risk-btn-row');
+              const goBtn = el('button', 'mini-btn', 'INSPECT MASKED EVENT →');
+              goBtn.type = 'button';
+              goBtn.addEventListener('click', () => { switchView('feed'); selectEvent(item.event_id); });
+              btns.appendChild(goBtn);
+              if (item.source_path) {
+                const cpBtn = el('button', 'mini-btn', 'COPY LOG PATH');
+                cpBtn.type = 'button';
+                cpBtn.addEventListener('click', () => copyString(item.source_path, 'source log path'));
+                btns.appendChild(cpBtn);
+              }
+              row.appendChild(btns);
+              hl.appendChild(row);
+            }
+          }
+          card.appendChild(hl);
+        }
+        rHost.appendChild(card);
+      }
+    }
+
+    // Section 2: Armed Detectors with 0 Hits (Clean)
+    const cleanDetectors = catalog.filter((d) => !byType[d.type]);
+    if (cleanDetectors.length) {
+      rHost.appendChild(el('div', 'shield-section-title', 'ARMED & CLEAN · NOTHING FOUND'));
+      const tog = el('button', 'clean-toggle', (state.showCleanDetectors ? '▾ ' : '▸ ') + cleanDetectors.length + ' detector(s) checked — 0 cleartext hits');
+      tog.type = 'button';
+      tog.addEventListener('click', () => {
+        state.showCleanDetectors = !state.showCleanDetectors;
+        renderSecurity();
+      });
+      rHost.appendChild(tog);
+      if (state.showCleanDetectors) {
+        const list = el('div', 'detector-chip-list');
+        for (const d of cleanDetectors) {
+          const dr = el('div', 'detector-row');
+          const left = el('div', '');
+          left.appendChild(el('div', '', d.label));
+          left.appendChild(el('div', 'pane-meta', d.description));
+          dr.appendChild(left);
+          dr.appendChild(el('span', 'mini-pill pill-emerald', '0 HITS'));
+          list.appendChild(dr);
+        }
+        rHost.appendChild(list);
       }
     }
   }
@@ -607,6 +895,133 @@
     }
   }
 
+  // ---- Interactive Modals ----
+  function openFleetModal() {
+    renderFleetModal();
+    $('modal-fleet').classList.remove('hidden');
+  }
+
+  function renderFleetModal() {
+    const body = $('fleet-modal-body');
+    clearNode(body);
+
+    const byType = new Map();
+    for (const s of state.sessions) {
+      const t = s.agent_type || 'custom';
+      byType.set(t, (byType.get(t) || 0) + 1);
+    }
+    const pills = el('div', 'runtime-pills');
+    for (const [t, cnt] of byType.entries()) {
+      pills.appendChild(el('span', 'mini-pill pill-cyan', t.toUpperCase() + ': ' + cnt + ' session(s)'));
+    }
+    body.appendChild(pills);
+
+    const search = el('input', 'search-input');
+    search.type = 'text';
+    search.placeholder = 'Search sessions by name, agent, or workspace…';
+    search.value = state.fleetSearch;
+    search.addEventListener('input', (e) => {
+      state.fleetSearch = e.target.value;
+      renderFleetRows(listHost);
+    });
+    body.appendChild(search);
+
+    const listHost = el('div', 'detector-chip-list');
+    renderFleetRows(listHost);
+    body.appendChild(listHost);
+  }
+
+  function renderFleetRows(host) {
+    clearNode(host);
+    const q = state.fleetSearch.trim().toLowerCase();
+    const list = state.sessions.filter((s) => !q ||
+      (s.title || '').toLowerCase().includes(q) ||
+      (s.agent_type || '').toLowerCase().includes(q) ||
+      (s.workspace || '').toLowerCase().includes(q));
+    if (!list.length) {
+      host.appendChild(el('div', 'empty-state', 'No matching sessions.'));
+      return;
+    }
+    for (const s of list) {
+      const row = el('button', 'dir-row');
+      row.type = 'button';
+      const tWrap = el('div', '');
+      tWrap.appendChild(el('span', 'sess-dot' + (s.status === 'active' ? ' active' : '')));
+      tWrap.appendChild(el('span', '', '  ' + (s.title || s.id.slice(0, 8))));
+      row.appendChild(tWrap);
+      row.appendChild(el('span', 'mini-pill pill-muted', s.agent_type));
+      row.appendChild(el('span', 'pane-meta', s.workspace || 'local'));
+      row.appendChild(el('span', 'pane-meta', fmtNum(s.event_count) + ' ev'));
+      row.appendChild(el('span', 'pane-meta', fmtNum((s.input_tokens || 0) + (s.output_tokens || 0)) + ' tok'));
+      row.appendChild(el('span', 'mini-pill ' + (s.highest_risk && s.highest_risk !== 'info' ? 'pill-' + s.highest_risk : 'pill-emerald'), (s.highest_risk || 'info').toUpperCase()));
+      row.addEventListener('click', () => {
+        $('modal-fleet').classList.add('hidden');
+        state.selectedSession = s.id;
+        switchView('feed');
+        renderFleet();
+        refreshQuery(false);
+      });
+      host.appendChild(row);
+    }
+  }
+
+  function openTokensModal() {
+    const body = $('tokens-modal-body');
+    clearNode(body);
+
+    const note = el('div', 'shield-banner clean');
+    note.appendChild(el('div', 'shield-banner-title', '0 TOKENS SPENT BY AGENTSTALKER'));
+    note.appendChild(el('div', '', 'Numbers below are read-only observations of tokens reported inside your local agent transcripts.'));
+    body.appendChild(note);
+
+    const byAgent = new Map();
+    let maxAgent = 1;
+    for (const s of state.sessions) {
+      const tot = (s.input_tokens || 0) + (s.output_tokens || 0);
+      const next = (byAgent.get(s.agent_type) || 0) + tot;
+      byAgent.set(s.agent_type, next);
+      if (next > maxAgent) maxAgent = next;
+    }
+    body.appendChild(el('div', 'shield-section-title', 'BY AGENT RUNTIME'));
+    for (const [ag, tot] of byAgent.entries()) {
+      const row = el('div', '');
+      const top = el('div', 'hit-group-head');
+      top.appendChild(el('span', '', ag.toUpperCase()));
+      top.appendChild(el('span', 'accent-cyan', fmtNum(tot) + ' tokens'));
+      row.appendChild(top);
+      const bw = el('div', 'ram-bar-wrap');
+      const bar = el('div', 'ram-bar');
+      bar.style.width = Math.max(2, (tot / maxAgent) * 100) + '%';
+      bw.appendChild(bar);
+      row.appendChild(bw);
+      body.appendChild(row);
+    }
+
+    body.appendChild(el('div', 'shield-section-title', 'TOP SESSIONS BY OBSERVED TOKEN USAGE (CLICK TO OPEN)'));
+    const topSess = [...state.sessions]
+      .sort((a, b) => ((b.input_tokens || 0) + (b.output_tokens || 0)) - ((a.input_tokens || 0) + (a.output_tokens || 0)))
+      .slice(0, 15);
+    for (const s of topSess) {
+      const row = el('button', 'dir-row');
+      row.type = 'button';
+      row.appendChild(el('div', '', s.title || s.id.slice(0, 8)));
+      row.appendChild(el('span', 'mini-pill pill-muted', s.agent_type));
+      row.appendChild(el('span', 'pane-meta', 'in ' + fmtNum(s.input_tokens)));
+      row.appendChild(el('span', 'pane-meta', 'cch ' + fmtNum(s.cache_read_tokens)));
+      row.appendChild(el('span', 'pane-meta', 'out ' + fmtNum(s.output_tokens)));
+      row.appendChild(el('span', 'mini-pill pill-violet', fmtNum((s.input_tokens || 0) + (s.output_tokens || 0))));
+      row.addEventListener('click', () => {
+        $('modal-tokens').classList.add('hidden');
+        state.selectedSession = s.id;
+        switchView('feed');
+        renderFleet();
+        refreshQuery(false);
+      });
+      body.appendChild(row);
+    }
+    $('modal-tokens').classList.remove('hidden');
+  }
+
   function renderAirgapModal() {
     const body = $('airgap-details');
     clearNode(body);
@@ -622,12 +1037,12 @@
     row('CSP POLICY', p.csp_mode || 'SHA-256 Strict');
     row('STYLE SHA-256', p.style_hash || 'computing...');
     row('SCRIPT SHA-256', p.script_hash || 'computing...');
-    row('XSS SHIELD', 'Zero innerHTML — pure DOM textContent only');
+    row('XSS SHIELD', 'Pure DOM textContent only (zero unsafe HTML sinks)');
     row('DLL LOADER', p.zero_win_loader ? 'Pure-Go native (zero go-winloader reflection)' : 'standard');
     row('READ-ONLY MODE', 'Enabled (no writes to any agent directory)');
     row('TOKENS SPENT', '0 (AgentStalker makes zero LLM calls)');
-    row('SECRETS SHIELDED', String(p.secrets_redacted_total || 0));
-    row('VERSION', 'AgentStalker v' + (p.engine_version || '0.1.0'));
+    row('CLEARTEXT IN LOGS', String(p.secrets_redacted_total || 0) + ' masked in UI');
+    row('VERSION', 'AgentStalker v' + (p.engine_version || '0.2.0'));
     body.appendChild(grid);
   }
 
@@ -636,9 +1051,14 @@
     if (state.selectedSession) f.session_id = state.selectedSession;
     if (state.search.trim()) f.search = state.search.trim();
     if (beforeID) f.before_id = beforeID;
-    if (state.activeKind === 'ALERTS') f.min_risk = 'warn';
-    else if (state.activeKind !== 'ALL') f.kinds = [state.activeKind];
+    if (state.activeKind !== 'ALL') f.kinds = [state.activeKind];
+    if (state.activeExactRisk) f.exact_risk = state.activeExactRisk;
     return f;
+  }
+
+  function syncFilterButtons() {
+    document.querySelectorAll('.fpill').forEach((b) => b.classList.toggle('active', b.dataset.kind === state.activeKind));
+    document.querySelectorAll('.rpill').forEach((b) => b.classList.toggle('active', b.dataset.risk === state.activeExactRisk));
   }
 
   async function refreshQuery(appendOlder) {
@@ -653,13 +1073,19 @@
     } catch {}
   }
 
+  async function loadSecurityMatrix() {
+    try {
+      const res = await rpc('getSecurityMatrix', { domain: state.secDomain === 'all' ? '' : state.secDomain });
+      state.posture = res.posture || state.posture;
+      state.flagged = res.flagged || [];
+      renderSecurity();
+    } catch {}
+  }
+
   function eventMatchesCurrentFilter(ev) {
     if (state.selectedSession && ev.session_id !== state.selectedSession) return false;
-    if (state.activeKind === 'ALERTS') {
-      if (!ev.risk_level || ev.risk_level === 'info') return false;
-    } else if (state.activeKind !== 'ALL' && ev.kind !== state.activeKind) {
-      return false;
-    }
+    if (state.activeKind !== 'ALL' && ev.kind !== state.activeKind) return false;
+    if (state.activeExactRisk && ev.risk_level !== state.activeExactRisk) return false;
     if (state.search.trim()) {
       const q = state.search.trim().toLowerCase();
       const hay = ((ev.title || '') + ' ' + (ev.command || '') + ' ' + (ev.tool_name || '') + ' ' + (ev.body || '')).toLowerCase();
@@ -676,7 +1102,7 @@
     if (delta.total_stored !== undefined) state.totalStored = delta.total_stored;
 
     updateKPIs();
-    if (delta.sparkline) drawSparkline();
+    if (delta.sparkline) drawSparkline(-1);
     if (delta.sessions) renderFleet();
 
     if (delta.events && delta.events.length && state.liveTail) {
@@ -705,12 +1131,7 @@
         renderRadar();
       } catch {}
     } else if (name === 'security') {
-      try {
-        const res = await rpc('getSecurityMatrix', {});
-        state.posture = res.posture || state.posture;
-        state.flagged = res.flagged || [];
-        renderSecurity();
-      } catch {}
+      await loadSecurityMatrix();
     } else if (name === 'sources') {
       try {
         const res = await rpc('getSources', {});
@@ -733,7 +1154,6 @@
     }
   }
 
-  // ---- Command Palette (Ctrl+K) ----
   function openPalette() {
     $('modal-palette').classList.remove('hidden');
     $('palette-input').value = '';
@@ -748,13 +1168,17 @@
       { label: 'View: Executables & Radar', tag: '2', run: () => switchView('radar') },
       { label: 'View: Security Matrix', tag: '3', run: () => switchView('security') },
       { label: 'View: Sources & Plugins', tag: '4', run: () => switchView('sources') },
-      { label: 'Filter: Thinking Traces Only', tag: 'FILTER', run: () => setKind('THINKING') },
-      { label: 'Filter: Shell Executables Only', tag: 'FILTER', run: () => setKind('EXEC') },
-      { label: 'Filter: Risk Alerts Only', tag: 'FILTER', run: () => setKind('ALERTS') },
-      { label: 'Filter: Reset All Filters', tag: 'RESET', run: () => resetFilters() },
+      { label: 'Modal: Fleet Directory (All Sessions)', tag: 'KPI', run: openFleetModal },
+      { label: 'Modal: Observed Token Burn', tag: 'KPI', run: openTokensModal },
+      { label: 'Filter: CRITICAL Events Only', tag: 'RISK', run: () => setRisk('critical') },
+      { label: 'Filter: HIGH Events Only', tag: 'RISK', run: () => setRisk('high') },
+      { label: 'Filter: WARN Events Only', tag: 'RISK', run: () => setRisk('warn') },
+      { label: 'Filter: Thinking Traces Only', tag: 'KIND', run: () => setKind('THINKING') },
+      { label: 'Filter: Shell Executables Only', tag: 'KIND', run: () => setKind('EXEC') },
+      { label: 'Filter: Reset All Filters', tag: 'RESET', run: resetFilters },
       { label: 'Export: Redacted Audit (.md)', tag: 'EXPORT', run: () => exportAudit('md') },
       { label: 'Export: Forensic Snapshot (.json)', tag: 'EXPORT', run: () => exportAudit('json') },
-      { label: 'Open: Security Self-Audit Modal', tag: 'SECURITY', run: () => { renderAirgapModal(); $('modal-airgap').classList.remove('hidden'); } },
+      { label: 'Open: Security Self-Audit Modal', tag: 'SEC', run: () => { renderAirgapModal(); $('modal-airgap').classList.remove('hidden'); } },
     ];
     for (const s of state.sessions.slice(0, 15)) {
       items.push({
@@ -782,28 +1206,45 @@
 
   function setKind(kind) {
     state.activeKind = kind;
-    document.querySelectorAll('.fpill').forEach((b) => b.classList.toggle('active', b.dataset.kind === kind));
+    syncFilterButtons();
     switchView('feed');
-    refreshQuery();
+    refreshQuery(false);
+  }
+
+  function setRisk(risk) {
+    state.activeExactRisk = risk;
+    syncFilterButtons();
+    switchView('feed');
+    refreshQuery(false);
   }
 
   function resetFilters() {
     state.selectedSession = '';
     state.activeKind = 'ALL';
+    state.activeExactRisk = '';
     state.search = '';
     $('search-input').value = '';
-    document.querySelectorAll('.fpill').forEach((b) => b.classList.toggle('active', b.dataset.kind === 'ALL'));
+    syncFilterButtons();
     renderFleet();
-    refreshQuery();
+    refreshQuery(false);
   }
 
-  // ---- Wire Events ----
   function initUI() {
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
     document.querySelectorAll('.fpill').forEach((btn) => {
       btn.addEventListener('click', () => setKind(btn.dataset.kind));
+    });
+    document.querySelectorAll('.rpill').forEach((btn) => {
+      btn.addEventListener('click', () => setRisk(btn.dataset.risk));
+    });
+    document.querySelectorAll('.dtab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.secDomain = btn.dataset.domain;
+        state.secExactRisk = '';
+        loadSecurityMatrix();
+      });
     });
     document.querySelectorAll('.itab').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -812,6 +1253,50 @@
         renderInspector();
       });
     });
+
+    // Clickable Top Bar KPIs
+    $('kpi-btn-fleet').addEventListener('click', openFleetModal);
+    $('kpi-btn-events').addEventListener('click', () => {
+      state.activeKind = 'ALL';
+      state.activeExactRisk = '';
+      syncFilterButtons();
+      switchView('feed');
+      refreshQuery(false);
+    });
+    $('kpi-btn-risks').addEventListener('click', () => {
+      state.secDomain = 'security';
+      state.secExactRisk = '';
+      switchView('security');
+    });
+    $('kpi-btn-secrets').addEventListener('click', async () => {
+      await switchView('security');
+      const card = $('secret-shield-card');
+      card.classList.add('flash-highlight');
+      setTimeout(() => card.classList.remove('flash-highlight'), 1600);
+    });
+    $('kpi-btn-tokens').addEventListener('click', openTokensModal);
+    $('buffer-meter').addEventListener('click', () => {
+      renderAirgapModal();
+      $('modal-airgap').classList.remove('hidden');
+    });
+    $('spark-btn').addEventListener('click', () => switchView('feed'));
+
+    // Sparkline hover readout
+    const canvas = $('heartbeat-canvas');
+    canvas.addEventListener('mousemove', (e) => {
+      const data = state.sparkline || [];
+      if (!data.length) return;
+      const rect = canvas.getBoundingClientRect();
+      const idx = Math.min(data.length - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * data.length)));
+      const b = data[idx];
+      $('spark-hover').textContent = (b.actions || 0) + 'a · ' + (b.thinking || 0) + 't · ' + (b.alerts || 0) + 'r';
+      drawSparkline(idx);
+    });
+    canvas.addEventListener('mouseleave', () => {
+      $('spark-hover').textContent = '60s LIVE';
+      drawSparkline(-1);
+    });
+
     $('search-input').addEventListener('input', (e) => {
       state.search = e.target.value;
       clearTimeout(searchTimer);
@@ -826,12 +1311,9 @@
     });
     $('btn-clear-filter').addEventListener('click', resetFilters);
     $('btn-load-more').addEventListener('click', () => refreshQuery(true));
-    $('btn-copy-json').addEventListener('click', async () => {
+    $('btn-copy-json').addEventListener('click', () => {
       if (!state.selectedEventDetail) return;
-      try {
-        await rpc('copyText', { text: JSON.stringify(state.selectedEventDetail, null, 2) });
-        showToast('Copied redacted event JSON to clipboard');
-      } catch (err) { showToast('Copy failed: ' + err.message); }
+      copyString(JSON.stringify(state.selectedEventDetail, null, 2), 'redacted event JSON');
     });
     $('btn-export-md').addEventListener('click', () => exportAudit('md'));
     $('btn-export-json').addEventListener('click', () => exportAudit('json'));
@@ -839,7 +1321,6 @@
       renderAirgapModal();
       $('modal-airgap').classList.remove('hidden');
     });
-    $('btn-close-airgap').addEventListener('click', () => $('modal-airgap').classList.add('hidden'));
     $('btn-palette').addEventListener('click', openPalette);
     $('palette-input').addEventListener('input', (e) => renderPalette(e.target.value));
     $('palette-input').addEventListener('keydown', (e) => {
@@ -848,11 +1329,14 @@
         state.paletteItems[0].run();
       }
     });
-    $('modal-airgap').addEventListener('click', (e) => {
-      if (e.target === $('modal-airgap')) $('modal-airgap').classList.add('hidden');
+
+    document.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
     });
-    $('modal-palette').addEventListener('click', (e) => {
-      if (e.target === $('modal-palette')) $('modal-palette').classList.add('hidden');
+    document.querySelectorAll('.modal-backdrop').forEach((bd) => {
+      bd.addEventListener('click', (e) => {
+        if (e.target === bd) bd.classList.add('hidden');
+      });
     });
 
     $('add-source-form').addEventListener('submit', async (e) => {
@@ -882,8 +1366,7 @@
         return;
       }
       if (e.key === 'Escape') {
-        $('modal-airgap').classList.add('hidden');
-        $('modal-palette').classList.add('hidden');
+        document.querySelectorAll('.modal-backdrop').forEach((bd) => bd.classList.add('hidden'));
         return;
       }
       const tag = (document.activeElement && document.activeElement.tagName) || '';
@@ -894,7 +1377,6 @@
       if (e.key === '4') switchView('sources');
     });
 
-    // Periodic refresh for active Radar / Security views
     setInterval(() => {
       if (state.view === 'radar') {
         rpc('getProcesses', {}).then((res) => {
@@ -920,7 +1402,7 @@
       state.posture = data.posture || state.posture;
       state.totalStored = data.total_stored || 0;
       updateKPIs();
-      drawSparkline();
+      drawSparkline(-1);
       renderFleet();
       renderStream();
       renderInspector();

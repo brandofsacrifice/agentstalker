@@ -441,9 +441,17 @@ func (h *hostState) handleIPC(raw string) {
 		}, "")
 
 	case "getSecurityMatrix":
+		var p struct {
+			Domain string `json:"domain"`
+		}
+		_ = json.Unmarshal(req.Payload, &p)
+		filter := model.EventFilter{MinRisk: model.RiskWarn, Limit: 300}
+		if p.Domain == "security" || p.Domain == "operational" {
+			filter.Domain = p.Domain
+		}
 		reply(true, map[string]any{
 			"posture": h.store.Posture(),
-			"flagged": h.store.QueryEvents(model.EventFilter{MinRisk: model.RiskWarn, Limit: 200}, true),
+			"flagged": h.store.QueryEvents(filter, true),
 		}, "")
 
 	case "getSources":
