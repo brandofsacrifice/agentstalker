@@ -143,11 +143,26 @@ func TestTriageFilteringAndOpenFindingsSnapshot(t *testing.T) {
 	if p.SecurityAlertsBySeverity["critical"] != 0 {
 		t.Fatalf("expected 0 open critical rule alerts after resolve, got %d", p.SecurityAlertsBySeverity["critical"])
 	}
+	if p.AlertsBySeverity["critical"] != 0 {
+		t.Fatalf("expected Live Feed open critical count to drop to 0, got %d", p.AlertsBySeverity["critical"])
+	}
 	if p.SecretsRedactedTotal != 1 {
 		t.Fatalf("expected secret finding to remain open, got %d", p.SecretsRedactedTotal)
 	}
 	if p.ResolvedCount != 1 {
 		t.Fatalf("expected resolved_count=1, got %d", p.ResolvedCount)
+	}
+	sessions := s.Sessions()
+	if len(sessions) == 0 || sessions[0].HighestRisk != model.RiskInfo {
+		t.Fatalf("expected Fleet session HighestRisk cleared to info, got %+v", sessions)
+	}
+	openCrit := s.QueryEvents(model.EventFilter{ExactRisk: model.RiskCritical, Limit: 10}, true)
+	if len(openCrit) != 0 {
+		t.Fatalf("expected 0 unresolved critical events in Live Feed query, got %d", len(openCrit))
+	}
+	allCrit := s.QueryEvents(model.EventFilter{ExactRisk: model.RiskCritical, IncludeResolved: true, Limit: 10}, true)
+	if len(allCrit) != 1 || allCrit[0].TriageStatus != triage.StatusAcceptedRisk {
+		t.Fatalf("expected 1 triaged critical event when IncludeResolved=true, got %+v", allCrit)
 	}
 	gotEv, ok := s.GetEventByID(ev.ID)
 	if !ok || gotEv.TriageStatus != triage.StatusAcceptedRisk {

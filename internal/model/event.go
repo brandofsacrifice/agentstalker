@@ -265,15 +265,16 @@ type SecurityPosture struct {
 
 // EventFilter specifies query parameters for ring-buffer searches.
 type EventFilter struct {
-	SessionID string      `json:"session_id,omitempty"`
-	AgentType string      `json:"agent_type,omitempty"`
-	Kinds     []EventKind `json:"kinds,omitempty"`
-	MinRisk   RiskLevel   `json:"min_risk,omitempty"`
-	ExactRisk RiskLevel   `json:"exact_risk,omitempty"`
-	Domain    string      `json:"domain,omitempty"` // "security" | "operational" | ""
-	Search    string      `json:"search,omitempty"`
-	Limit     int         `json:"limit,omitempty"`
-	BeforeID  uint64      `json:"before_id,omitempty"`
+	SessionID       string      `json:"session_id,omitempty"`
+	AgentType       string      `json:"agent_type,omitempty"`
+	Kinds           []EventKind `json:"kinds,omitempty"`
+	MinRisk         RiskLevel   `json:"min_risk,omitempty"`
+	ExactRisk       RiskLevel   `json:"exact_risk,omitempty"`
+	Domain          string      `json:"domain,omitempty"` // "security" | "operational" | ""
+	Search          string      `json:"search,omitempty"`
+	IncludeResolved bool        `json:"include_resolved,omitempty"`
+	Limit           int         `json:"limit,omitempty"`
+	BeforeID        uint64      `json:"before_id,omitempty"`
 }
 
 // EventCounts summarizes event counts by kind for filter pill badges.

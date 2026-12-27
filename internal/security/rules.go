@@ -3,6 +3,7 @@ package security
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -45,6 +46,7 @@ type riskRule struct {
 
 var (
 	codeDefinitionRe = regexp.MustCompile(`(?i)\b(?:re\.compile|regexp\.MustCompile|Select-String|grep\s|rg\s|TestRedact|TestEvaluate|crit_patterns\s*=|riskRules\s*=)`)
+	triageHelperRe   = regexp.MustCompile(`(?i)triage_helper\.py\s+(?:list|inspect-line|scrub-line|resolve|reopen)`)
 	docOrRuleFileRe  = regexp.MustCompile(`(?i)(?:_test\.go|rules\.go|redact\.go|agent_audit\.py|SECURITY_ARCHITECTURE\.md|README\.md|SECURITY\.md)["']?`)
 	loopbackTargetRe = regexp.MustCompile(`(?i)(?:https?://(?:127\.0\.0\.1|localhost|\[::1\]|\$addr)[:/]|product\.v1\.ConversationService|exa\.language_server_pb\.)`)
 	curlStatusOnlyRe = regexp.MustCompile(`(?i)\bcurl\b[^\n]{0,180}-o\s+/dev/null[^\n]{0,80}-w\b[^\n]{0,40}http_code`)
@@ -242,8 +244,8 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 		if execTarget == "" {
 			execTarget = ev.ArgsJSON
 		}
-		// Skip static regex definitions / audit scripts / unit test source files.
-		if codeDefinitionRe.MatchString(execTarget) || isDocOrRuleFile(ev.ArgsJSON) {
+		// Skip static regex definitions / audit scripts / unit test source files / triage helper invocations.
+		if codeDefinitionRe.MatchString(execTarget) || triageHelperRe.MatchString(execTarget) || isDocOrRuleFile(ev.ArgsJSON) {
 			return highest, matches
 		}
 
@@ -343,6 +345,18 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 		}
 		evaluateCustomRules(watchTarget, add)
 	}
+
+	// Sort matches highest-severity first, with security rules ahead of operational warnings
+	// so RiskRules[0] always represents the true primary finding.
+	sort.SliceStable(matches, func(i, j int) bool {
+		ri, rj := model.RiskRank(matches[i].Severity), model.RiskRank(matches[j].Severity)
+		if ri != rj {
+			return ri > rj
+		}
+		di := matches[i].Domain != "operational"
+		dj := matches[j].Domain != "operational"
+		return di && !dj
+	})
 
 	return highest, matches
 }

@@ -568,12 +568,49 @@ func (s *Store) TopCommands(limit int) []model.CommandStat {
 }
 
 // Sessions returns all discovered agent sessions sorted by latest activity descending.
+// When a triage manager is attached, HighestRisk and AlertCount reflect only OPEN findings.
 func (s *Store) Sessions() []model.AgentSession {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.sessionsLocked()
+}
+
+func (s *Store) sessionsLocked() []model.AgentSession {
+	openMaxSec := make(map[string]model.RiskLevel)
+	openHasOp := make(map[string]bool)
+	openAlerts := make(map[string]int)
+	if s.triageMgr != nil {
+		for _, fe := range s.flaggedByID {
+			if s.triageMgr.IsResolved(fe.findingID) {
+				continue
+			}
+			if fe.domain == "operational" {
+				openHasOp[fe.sessionID] = true
+			} else {
+				if model.RiskRank(fe.severity) > model.RiskRank(openMaxSec[fe.sessionID]) {
+					openMaxSec[fe.sessionID] = fe.severity
+				}
+				if model.RiskRank(fe.severity) >= model.RiskRank(model.RiskHigh) {
+					openAlerts[fe.sessionID] += fe.count
+				}
+			}
+		}
+	}
+
 	out := make([]model.AgentSession, 0, len(s.sessions))
 	for _, sess := range s.sessions {
-		out = append(out, *sess)
+		cp := *sess
+		if s.triageMgr != nil {
+			if maxR, ok := openMaxSec[cp.ID]; ok && maxR != "" {
+				cp.HighestRisk = maxR
+			} else if openHasOp[cp.ID] {
+				cp.HighestRisk = model.RiskWarn
+			} else {
+				cp.HighestRisk = model.RiskInfo
+			}
+			cp.AlertCount = openAlerts[cp.ID]
+		}
+		out = append(out, cp)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].LastActivity > out[j].LastActivity
@@ -633,10 +670,7 @@ func (s *Store) postureLocked() model.SecurityPosture {
 		resolutions = s.triageMgr.List()
 	}
 
-	sev := make(map[string]int, len(s.alertsBySeverity))
-	for k, v := range s.alertsBySeverity {
-		sev[k] = v
-	}
+	sev := map[string]int{"critical": 0, "high": 0, "warn": 0}
 	secSev := map[string]int{"critical": 0, "high": 0, "warn": 0}
 	opTotal := 0
 	if len(s.flaggedByID) > 0 {
@@ -644,6 +678,7 @@ func (s *Store) postureLocked() model.SecurityPosture {
 			if isResolved(fe.findingID) {
 				continue
 			}
+			sev[string(fe.severity)] += fe.count
 			if fe.domain == "operational" {
 				opTotal += fe.count
 			} else {
@@ -651,6 +686,9 @@ func (s *Store) postureLocked() model.SecurityPosture {
 			}
 		}
 	} else {
+		for k, v := range s.alertsBySeverity {
+			sev[k] = v
+		}
 		for k, v := range s.secAlertsBySev {
 			secSev[k] = v
 		}
@@ -911,6 +949,10 @@ func (s *Store) QueryEvents(filter model.EventFilter, compactBody bool) []model.
 				continue
 			}
 		}
+		s.annotateTriageLocked(&ev)
+		if (filter.ExactRisk != "" || minRank > 0) && !filter.IncludeResolved && ev.TriageStatus != "" {
+			continue
+		}
 		if compactBody && len(ev.Body) > 240 {
 			ev.Body = ev.Body[:240] + "…"
 			ev.BodyTruncated = true
@@ -918,7 +960,6 @@ func (s *Store) QueryEvents(filter model.EventFilter, compactBody bool) []model.
 		if compactBody && len(ev.ArgsJSON) > 240 {
 			ev.ArgsJSON = ev.ArgsJSON[:240] + "…"
 		}
-		s.annotateTriageLocked(&ev)
 		out = append(out, ev)
 	}
 	return out
@@ -1000,15 +1041,8 @@ func (s *Store) flushLoop() {
 				Posture:     s.postureLocked(),
 				TotalStored: s.count,
 			}
-			if hasMeta || hasEvents {
-				sessList := make([]model.AgentSession, 0, len(s.sessions))
-				for _, sess := range s.sessions {
-					sessList = append(sessList, *sess)
-				}
-				sort.Slice(sessList, func(i, j int) bool {
-					return sessList[i].LastActivity > sessList[j].LastActivity
-				})
-				delta.Sessions = sessList
+			if hasMeta || hasEvents || triageChanged {
+				delta.Sessions = s.sessionsLocked()
 			}
 			s.mu.RUnlock()
 
@@ -1142,11 +1176,8 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		Active:    true,
 	})
 
-	// Pick highest-value sessions: all flagged/active first, then most recent.
-	sessList := make([]*model.AgentSession, 0, len(s.sessions))
-	for _, sess := range s.sessions {
-		sessList = append(sessList, sess)
-	}
+	// Pick highest-value sessions using live triage-aware risk state.
+	sessList := s.sessionsLocked()
 	sort.Slice(sessList, func(i, j int) bool {
 		ri, rj := model.RiskRank(sessList[i].HighestRisk), model.RiskRank(sessList[j].HighestRisk)
 		if ri != rj {

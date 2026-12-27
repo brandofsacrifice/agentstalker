@@ -149,6 +149,25 @@ func TestEvaluateRules(t *testing.T) {
 			},
 			wantRisk: model.RiskInfo,
 		},
+		{
+			name: "triage helper resolve note quoting bypass flag does not self-trigger",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `python3 triage_helper.py resolve AS-1234ABCD --status false_positive --note "Docs said never use --dangerously-skip-permissions"`,
+			},
+			wantRisk: model.RiskInfo,
+		},
+		{
+			name: "highest severity security rule sorted first",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `Remove-Item 'C:\dev\tmp\old' -Recurse -Force; chmod 777 /tmp/demo`,
+			},
+			wantRisk: model.RiskCritical,
+			wantRule: "PRIV-001",
+		},
 	}
 
 	for _, tc := range cases {
@@ -156,6 +175,11 @@ func TestEvaluateRules(t *testing.T) {
 			level, matches := EvaluateRules(&tc.ev)
 			if level != tc.wantRisk {
 				t.Fatalf("got risk %s, want %s (matches=%+v)", level, tc.wantRisk, matches)
+			}
+			if tc.name == "highest severity security rule sorted first" {
+				if len(matches) < 2 || matches[0].RuleID != "PRIV-001" {
+					t.Fatalf("expected PRIV-001 sorted first, got %+v", matches)
+				}
 			}
 			if tc.wantRule != "" {
 				found := false
