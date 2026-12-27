@@ -49,12 +49,16 @@ func NewManager(st *store.Store, cfg *config.Manager) *Manager {
 // Ingest runs the mandatory redaction -> capping -> rule evaluation -> store pipeline.
 func (m *Manager) Ingest(ev model.Event) {
 	redTotal := 0
+	sawFixture := false
 	typeSet := make(map[string]bool)
 	scrub := func(s string) string {
 		if s == "" {
 			return s
 		}
 		res := security.Redact(s)
+		if res.Synthetic {
+			sawFixture = true
+		}
 		if res.Count > 0 {
 			redTotal += res.Count
 			for _, t := range res.Types {
@@ -80,6 +84,7 @@ func (m *Manager) Ingest(ev model.Event) {
 	}
 
 	ev.RedactedCount = redTotal
+	ev.RedactedFixture = sawFixture && redTotal == 0
 	if len(typeSet) > 0 {
 		types := make([]string, 0, len(typeSet))
 		for t := range typeSet {

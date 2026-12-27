@@ -41,7 +41,8 @@ func RiskRank(r RiskLevel) int {
 type RiskMatch struct {
 	RuleID      string    `json:"rule_id"`
 	Category    string    `json:"category"`
-	Domain      string    `json:"domain"` // "security" | "operational"
+	Domain      string    `json:"domain"`     // "security" | "operational"
+	Confidence  string    `json:"confidence"` // "high" | "medium" | "low"
 	Severity    RiskLevel `json:"severity"`
 	Title       string    `json:"title"`
 	Summary     string    `json:"summary"`
@@ -69,6 +70,7 @@ type RedactionHit struct {
 	SessionTitle string `json:"session_title,omitempty"`
 	SourcePath   string `json:"source_path,omitempty"`
 	Count        int    `json:"count"`
+	IsSynthetic  bool   `json:"is_synthetic,omitempty"`
 }
 
 // Event is the single unified, redacted telemetry record stored in the ring buffer.
@@ -97,6 +99,7 @@ type Event struct {
 	RiskRules       []RiskMatch `json:"risk_rules,omitempty"`
 	RedactedCount   int         `json:"redacted_count,omitempty"`
 	RedactedTypes   []string    `json:"redacted_types,omitempty"`
+	RedactedFixture bool        `json:"redacted_fixture,omitempty"`
 	SourcePath      string      `json:"source_path,omitempty"`
 }
 

@@ -1,6 +1,7 @@
 package security
 
 import (
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -21,7 +22,7 @@ var detectorCatalog = []model.DetectorInfo{
 	{Type: "BEARER_HEADER", Label: "Bearer Auth Header", Description: "Matches Authorization: Bearer <secret> headers"},
 	{Type: "URL_CREDENTIALS", Label: "URL Password", Description: "Matches user:password@ credentials inside URLs"},
 	{Type: "WEBHOOK_URL", Label: "Webhook Secret URL", Description: "Matches Discord and Slack incoming webhook URLs"},
-	{Type: "GENERIC_SECRET", Label: "Generic Secret Assignment", Description: "Matches api_key/token/password/secret key=value pairs"},
+	{Type: "GENERIC_SECRET", Label: "Generic Secret Assignment", Description: "High-entropy api_key/token/password/secret key=value pairs"},
 }
 
 var detectorLabels = func() map[string]string {
@@ -48,10 +49,9 @@ func DetectorLabel(ruleType string) string {
 }
 
 type redactRule struct {
-	Type     string
-	Pattern  *regexp.Regexp
-	Replacer func(match string) string
-	Simple   string
+	Type    string
+	Pattern *regexp.Regexp
+	Simple  string
 }
 
 var redactRules = []redactRule{
@@ -115,22 +115,19 @@ var redactRules = []redactRule{
 		Pattern: regexp.MustCompile(`(?i)https://(?:discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+|hooks\.slack\.com/services/[A-Za-z0-9/_-]+)`),
 		Simple:  "[REDACTED:WEBHOOK_URL]",
 	},
-	{
-		Type:    "GENERIC_SECRET",
-		Pattern: regexp.MustCompile(`(?i)((?:api[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|refresh[_-]?token|secret[_-]?key|password|passwd|private[_-]?key|x-api-key)\s*[:=]\s*["']?)([A-Za-z0-9_/+.\-]{12,})(["']?)`),
-		Replacer: func(match string) string {
-			return match
-		},
-	},
 }
 
-var genericSecretRe = regexp.MustCompile(`(?i)((?:api[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|refresh[_-]?token|secret[_-]?key|password|passwd|private[_-]?key|x-api-key)\s*["']?\s*[:=]\s*["']?)([A-Za-z0-9_/+.\-]{12,})(["']?)`)
+var (
+	genericSecretRe = regexp.MustCompile(`(?i)((?:api[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|refresh[_-]?token|secret[_-]?key|password|passwd|private[_-]?key|x-api-key)\s*["']?\s*[:=]\s*["']?)([A-Za-z0-9_/+.\-]{12,})(["']?)`)
+	identSnakeRe    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*_[a-zA-Z0-9_]+$`)
+)
 
 // RedactResult summarizes scrubbing without ever retaining raw secrets.
 type RedactResult struct {
-	Text  string
-	Count int
-	Types []string
+	Text      string
+	Count     int
+	Types     []string
+	Synthetic bool // true if ALL matched tokens looked like obvious test/demo fixtures
 }
 
 // Redact scrubs known credential patterns from input BEFORE storage, display, or export.
@@ -139,25 +136,46 @@ func Redact(input string) RedactResult {
 		return RedactResult{}
 	}
 	text := input
-	total := 0
+	realCount := 0
+	synCount := 0
 	seen := make(map[string]struct{})
 
 	for _, rule := range redactRules {
-		if rule.Type == "GENERIC_SECRET" {
-			continue
-		}
 		if !rule.Pattern.MatchString(text) {
 			continue
 		}
-		hits := len(rule.Pattern.FindAllStringIndex(text, -1))
-		text = rule.Pattern.ReplaceAllString(text, rule.Simple)
-		total += hits
-		seen[rule.Type] = struct{}{}
+		text = rule.Pattern.ReplaceAllStringFunc(text, func(m string) string {
+			syn := isSyntheticFixture(m)
+			if rule.Type == "BEARER_HEADER" || rule.Type == "URL_CREDENTIALS" {
+				sub := rule.Pattern.FindStringSubmatch(m)
+				if len(sub) >= 3 {
+					syn = isSyntheticFixture(sub[2])
+					tag := "[REDACTED:" + rule.Type + "]"
+					if syn {
+						tag = "[TEST_FIXTURE:" + rule.Type + "]"
+						synCount++
+					} else {
+						realCount++
+						seen[rule.Type] = struct{}{}
+					}
+					if rule.Type == "URL_CREDENTIALS" && len(sub) >= 4 {
+						return sub[1] + tag + sub[3]
+					}
+					return sub[1] + tag
+				}
+			}
+			if syn {
+				synCount++
+				return "[TEST_FIXTURE:" + rule.Type + "]"
+			}
+			realCount++
+			seen[rule.Type] = struct{}{}
+			return rule.Simple
+		})
 	}
 
-	// Generic key=value / JSON secret fields (skip values already redacted).
+	// Generic key=value / JSON secret fields with entropy + identifier rejection.
 	if genericSecretRe.MatchString(text) {
-		var localHits int
 		text = genericSecretRe.ReplaceAllStringFunc(text, func(m string) string {
 			sub := genericSecretRe.FindStringSubmatch(m)
 			if len(sub) < 4 {
@@ -166,6 +184,7 @@ func Redact(input string) RedactResult {
 			val := sub[2]
 			upper := strings.ToUpper(val)
 			if strings.Contains(upper, "REDACTED") ||
+				strings.Contains(upper, "TEST_FIXTURE") ||
 				strings.HasPrefix(upper, "EXAMPLE") ||
 				strings.HasPrefix(upper, "YOUR_") ||
 				strings.HasPrefix(upper, "PLACEHOLDER") ||
@@ -173,21 +192,29 @@ func Redact(input string) RedactResult {
 				strings.HasPrefix(val, "<") {
 				return m
 			}
-			// Require some mix of chars or length >= 16 to avoid false positives on identifiers like "password_policy_enabled".
-			if len(val) < 16 && !hasDigitOrSymbol(val) {
+			// Reject pure code identifiers like validator_key_hex or password_policy_enabled.
+			if identSnakeRe.MatchString(val) && !hasDigit(val) {
 				return m
 			}
-			localHits++
+			// Require high Shannon entropy OR strong length with digits to avoid variable-name FPs.
+			if shannonEntropy(val) < 3.25 && !(len(val) >= 16 && hasDigit(val)) {
+				return m
+			}
+			if isSyntheticFixture(val) {
+				synCount++
+				return sub[1] + "[TEST_FIXTURE:GENERIC_SECRET]" + sub[3]
+			}
+			realCount++
+			seen["GENERIC_SECRET"] = struct{}{}
 			return sub[1] + "[REDACTED:GENERIC_SECRET]" + sub[3]
 		})
-		if localHits > 0 {
-			total += localHits
-			seen["GENERIC_SECRET"] = struct{}{}
-		}
 	}
 
-	if total == 0 {
+	if realCount == 0 && synCount == 0 {
 		return RedactResult{Text: text}
+	}
+	if realCount == 0 && synCount > 0 {
+		return RedactResult{Text: text, Count: 0, Synthetic: true}
 	}
 	types := make([]string, 0, len(seen))
 	for t := range seen {
@@ -196,16 +223,44 @@ func Redact(input string) RedactResult {
 	sort.Strings(types)
 	return RedactResult{
 		Text:  text,
-		Count: total,
+		Count: realCount,
 		Types: types,
 	}
 }
 
-func hasDigitOrSymbol(s string) bool {
-	for _, r := range s {
-		if (r >= '0' && r <= '9') || r == '+' || r == '/' || r == '-' || r == '.' {
+func isSyntheticFixture(s string) bool {
+	l := strings.ToLower(s)
+	for _, needle := range []string{"1234567890", "abcdefghij", "demofake", "fakekey", "example", "placeholder", "00000000", "xxxxxxxx"} {
+		if strings.Contains(l, needle) {
 			return true
 		}
 	}
 	return false
+}
+
+func hasDigit(s string) bool {
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+func shannonEntropy(s string) float64 {
+	if len(s) == 0 {
+		return 0
+	}
+	freq := make(map[rune]int)
+	var total float64
+	for _, r := range s {
+		freq[r]++
+		total++
+	}
+	var ent float64
+	for _, c := range freq {
+		p := float64(c) / total
+		ent -= p * math.Log2(p)
+	}
+	return ent
 }

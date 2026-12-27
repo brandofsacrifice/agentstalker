@@ -14,51 +14,51 @@ func TestRedactSecrets(t *testing.T) {
 	}{
 		{
 			name:     "openai key",
-			input:    "export OPENAI=sk-proj-1234567890abcdefghijklmnopqrstuvwxyz",
+			input:    "export OPENAI=sk-proj-Z9xK7mP2qR4vT8nL1wY6cH3jF5bD0sA2eG7u",
 			wantType: "OPENAI_KEY",
-			mustHide: "sk-proj-1234567890",
+			mustHide: "Z9xK7mP2qR4vT8nL",
 		},
 		{
 			name:     "anthropic key",
-			input:    "key=sk-ant-api03-1234567890abcdefghijklmnopqrstuvwxyz",
+			input:    "key=sk-ant-api03-K8nP2xR9vL4qT7mW1yC6jH3fB5dS0aZ2e",
 			wantType: "ANTHROPIC_KEY",
-			mustHide: "sk-ant-api03-",
+			mustHide: "K8nP2xR9vL4qT7mW",
 		},
 		{
 			name:     "github token",
-			input:    "token ghp_1234567890abcdefghijklmnopqrstuvwxyz",
+			input:    "token ghp_Q7mK9xR2vL4nP8wT1yC6jH3fB5dS0aZ2eG4u",
 			wantType: "GITHUB_TOKEN",
-			mustHide: "ghp_1234567890",
+			mustHide: "Q7mK9xR2vL4nP8wT",
 		},
 		{
 			name:     "aws key",
-			input:    "AWS=AKIAIOSFODNN7EXAMPLE",
+			input:    "AWS=AKIAZ9XK7MP2QR4VT8NL",
 			wantType: "AWS_ACCESS_KEY",
-			mustHide: "AKIAIOSFODNN7EXAMPLE",
+			mustHide: "AKIAZ9XK7MP2QR4VT8NL",
 		},
 		{
 			name:     "google api key",
-			input:    "gkey=AIzaSyA1234567890abcdefghijklmnopqrstuvwx",
+			input:    "gkey=AIzaSyB9xK7mP2qR4vT8nL1wY6cH3jF5bD0sA2eG7",
 			wantType: "GOOGLE_API_KEY",
-			mustHide: "AIzaSyA1234567890",
+			mustHide: "B9xK7mP2qR4vT8nL",
 		},
 		{
 			name:     "bearer header",
-			input:    "Authorization: Bearer abcdef1234567890xyz",
+			input:    "Authorization: Bearer Q7mK9xR2vL4nP8wT1yC6jH3fB",
 			wantType: "BEARER_HEADER",
-			mustHide: "abcdef1234567890xyz",
+			mustHide: "Q7mK9xR2vL4nP8wT1yC6jH3fB",
 		},
 		{
 			name:     "jwt token",
-			input:    "jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+			input:    "jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ODc2NTQzMjEwIn0.Q7mK9xR2vL4nP8wT1yC6jH3fB5dS0aZ2",
 			wantType: "JWT_TOKEN",
 			mustHide: "eyJhbGciOiJIUzI1NiJ9",
 		},
 		{
 			name:     "url credentials",
-			input:    "postgres://admin:supersecret99@db.local:5432/app",
+			input:    "postgres://admin:Q9xK7mP2rT8!@db.local:5432/app",
 			wantType: "URL_CREDENTIALS",
-			mustHide: "supersecret99",
+			mustHide: "Q9xK7mP2rT8",
 		},
 		{
 			name:     "pem private key",
@@ -68,9 +68,9 @@ func TestRedactSecrets(t *testing.T) {
 		},
 		{
 			name:     "discord webhook",
-			input:    "POST https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz123456",
+			input:    "POST https://discord.com/api/webhooks/987654321098765432/Q7mK9xR2vL4nP8wT1yC6jH3fB5dS0aZ2eG4u",
 			wantType: "WEBHOOK_URL",
-			mustHide: "abcdefghijklmnopqrstuvwxyz123456",
+			mustHide: "Q7mK9xR2vL4nP8wT1yC6jH3fB",
 		},
 	}
 
@@ -78,7 +78,7 @@ func TestRedactSecrets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			res := Redact(tc.input)
 			if res.Count == 0 {
-				t.Fatalf("expected redaction hit for %s, got 0", tc.name)
+				t.Fatalf("expected real redaction hit for %s, got 0 (synthetic=%v)", tc.name, res.Synthetic)
 			}
 			if strings.Contains(res.Text, tc.mustHide) {
 				t.Fatalf("raw secret fragment leaked in output: %s", res.Text)
@@ -97,10 +97,18 @@ func TestRedactSecrets(t *testing.T) {
 	}
 }
 
-func TestRedactNoFalsePositives(t *testing.T) {
-	input := "password_policy_enabled=true and api_key=YOUR_API_KEY_HERE and $TOKEN_VALUE"
+func TestRedactNoFalsePositivesAndFixtures(t *testing.T) {
+	// Pure code identifiers and placeholders must not fire
+	input := "password_policy_enabled=true and api_key=YOUR_API_KEY_HERE and $TOKEN_VALUE and sign(msg, private_key=validator_key_hex)"
 	res := Redact(input)
 	if res.Count != 0 {
 		t.Fatalf("expected 0 false positives, got %d (%v): %s", res.Count, res.Types, res.Text)
+	}
+
+	// Synthetic unit-test fixtures are tagged [TEST_FIXTURE:...] and do NOT inflate real leak counts
+	fix := "echo sk-proj-1234567890abcdefghijklmnopqrstuvwxyz"
+	fres := Redact(fix)
+	if fres.Count != 0 || !fres.Synthetic {
+		t.Fatalf("expected synthetic fixture classification (count=0, synthetic=true), got count=%d synthetic=%v text=%s", fres.Count, fres.Synthetic, fres.Text)
 	}
 }

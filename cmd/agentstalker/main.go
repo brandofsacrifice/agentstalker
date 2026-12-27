@@ -14,7 +14,7 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/ui"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	devMode := flag.Bool("dev", false, "Enable WebView2 DevTools for local UI debugging")

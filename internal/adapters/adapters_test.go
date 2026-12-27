@@ -16,7 +16,7 @@ func TestAntigravityTranscriptParsingAndRedaction(t *testing.T) {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fixture := `{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-12-27T12:00:00Z","model":"test-model","input_tokens":100,"output_tokens":50,"thinking":"Inspecting the local log file","tool_calls":[{"name":"run_command","args":{"CommandLine":"echo sk-proj-1234567890abcdefghijklmnop","toolSummary":"Echo test"}}]}
+	fixture := `{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-12-27T12:00:00Z","model":"test-model","input_tokens":100,"output_tokens":50,"thinking":"Inspecting the local log file","tool_calls":[{"name":"run_command","args":{"CommandLine":"echo sk-proj-Q7mK9xR2vL4nP8wT1yC6jH3fB5dS0aZ2","toolSummary":"Echo test"}}]}
 {"step_index":2,"type":"GENERIC","created_at":"2026-12-27T12:00:01Z","exit_code":1,"content":"command failed with error"}
 `
 	if err := os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(fixture), 0o644); err != nil {

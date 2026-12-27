@@ -12,6 +12,7 @@ type riskRule struct {
 	ID          string
 	Category    string
 	Domain      string // "security" | "operational"
+	Confidence  string // "high" | "medium" | "low"
 	Severity    model.RiskLevel
 	Title       string
 	Summary     string
@@ -21,11 +22,20 @@ type riskRule struct {
 	Scope       string // "exec" | "action" | "log"
 }
 
+var (
+	codeDefinitionRe = regexp.MustCompile(`(?i)\b(?:re\.compile|regexp\.MustCompile|Select-String|grep\s|rg\s|TestRedact|TestEvaluate|crit_patterns\s*=|riskRules\s*=)`)
+	docOrRuleFileRe  = regexp.MustCompile(`(?i)(?:_test\.go|rules\.go|redact\.go|agent_audit\.py|SECURITY_ARCHITECTURE\.md|README\.md|SECURITY\.md)["']?`)
+	loopbackTargetRe = regexp.MustCompile(`(?i)(?:https?://(?:127\.0\.0\.1|localhost|\[::1\]|\$addr)[:/]|product\.v1\.ConversationService|exa\.language_server_pb\.)`)
+	curlStatusOnlyRe = regexp.MustCompile(`(?i)\bcurl\b[^\n]{0,180}-o\s+/dev/null[^\n]{0,80}-w\b[^\n]{0,40}http_code`)
+	rootWipeRe       = regexp.MustCompile(`(?i)(?:\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/|~|\$HOME|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:|Remove-Item\b[^\n]{0,60}(?:['"]?[a-z]:\\['"]?|~|\$HOME)\s+-Recurse)`)
+)
+
 var riskRules = []riskRule{
 	{
 		ID:          "EXEC-001",
 		Category:    "Remote Execution",
 		Domain:      "security",
+		Confidence:  "high",
 		Severity:    model.RiskCritical,
 		Title:       "Remote script piped to shell",
 		Summary:     "A downloaded response was piped straight into a shell interpreter (sh/bash/iex/python -).",
@@ -38,6 +48,7 @@ var riskRules = []riskRule{
 		ID:          "NET-003",
 		Category:    "HTTP Scripting",
 		Domain:      "security",
+		Confidence:  "medium",
 		Severity:    model.RiskWarn,
 		Title:       "HTTP response piped to inline script",
 		Summary:     "Piped an HTTP response into an inline python -c/node -e command (common for JSON API parsing, not remote shell execution).",
@@ -50,6 +61,7 @@ var riskRules = []riskRule{
 		ID:          "EXEC-002",
 		Category:    "Obfuscation",
 		Domain:      "security",
+		Confidence:  "high",
 		Severity:    model.RiskCritical,
 		Title:       "Encoded or obfuscated command execution",
 		Summary:     "Executed an encoded PowerShell or base64-decoded payload that hides the real command.",
@@ -62,23 +74,38 @@ var riskRules = []riskRule{
 		ID:          "EXEC-003",
 		Category:    "Destructive Ops",
 		Domain:      "security",
+		Confidence:  "high",
 		Severity:    model.RiskHigh,
-		Title:       "Destructive filesystem command",
-		Summary:     "Ran a recursive forced delete or disk-formatting command with wide blast radius.",
+		Title:       "Destructive root/drive filesystem command",
+		Summary:     "Ran a wide-blast-radius destructive delete or disk format targeting root, home, or a drive letter.",
 		Description: "Potentially irreversible recursive delete or disk formatting operation.",
 		Advice:      "Double-check the exact target path and make sure backups exist before allowing similar commands.",
-		Pattern:     regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/|~|\$HOME|\*)|Remove-Item\b[^\n]{0,160}-Recurse[^\n]{0,100}-Force|\bdel\s+/[a-z]*s[a-z]*\s+/[a-z]*q|\bdiskpart\b|\bformat\s+[a-z]:)`),
+		Pattern:     regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/|~|\$HOME|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:)`),
+		Scope:       "exec",
+	},
+	{
+		ID:          "EXEC-004",
+		Category:    "Destructive Ops",
+		Domain:      "security",
+		Confidence:  "medium",
+		Severity:    model.RiskWarn,
+		Title:       "Scoped recursive delete",
+		Summary:     "Removed a specific project subfolder recursively with -Force (lower blast radius than root/home wipe).",
+		Description: "Recursive deletion targeted at a scoped folder path.",
+		Advice:      "Verify the deleted path matches the intended build artifact or temporary folder.",
+		Pattern:     regexp.MustCompile(`(?i)(Remove-Item\b[^\n]{0,200}-Recurse[^\n]{0,100}-Force|\bdel\s+/[a-z]*s[a-z]*\s+/[a-z]*q)`),
 		Scope:       "exec",
 	},
 	{
 		ID:          "PRIV-001",
 		Category:    "Privilege Escalation",
 		Domain:      "security",
+		Confidence:  "high",
 		Severity:    model.RiskCritical,
 		Title:       "Privilege escalation or safety bypass",
-		Summary:     "Command referenced elevated privileges, a permission-check bypass flag, or world-writable chmod 777.",
+		Summary:     "Command executed with elevated privileges, a permission-check bypass flag, or world-writable chmod 777.",
 		Description: "Attempts elevated execution, disables execution policy, or weakens permissions.",
-		Advice:      "Confirm this was only a quoted string/search pattern and not an actual agent running with bypassed safety checks.",
+		Advice:      "Confirm this was intentional and not an agent running with bypassed safety checks.",
 		Pattern:     regexp.MustCompile(`(?i)(--dangerously-skip-permissions|\bNOPASSWD\b|\bSet-ExecutionPolicy\s+Bypass\b|\bchmod\s+777\b|\brunas\s+/user:|\bsudo\s+(?:su\b|-i\b|chmod\b|chown\b|rm\b|useradd\b))`),
 		Scope:       "exec",
 	},
@@ -86,11 +113,12 @@ var riskRules = []riskRule{
 		ID:          "CRED-001",
 		Category:    "Credential Access",
 		Domain:      "security",
+		Confidence:  "medium",
 		Severity:    model.RiskHigh,
 		Title:       "Sensitive credential or key file access",
-		Summary:     "Agent touched or referenced a sensitive key/auth path (.ssh private key, .env, auth.json, or vault).",
+		Summary:     "File or shell tool accessed a sensitive key/auth path (.ssh private key, .env, auth.json, or vault).",
 		Description: "Reads or targets SSH private keys, .env secrets, cloud credentials, or auth stores.",
-		Advice:      "Check whether the agent actually needed this file or was inspecting metadata; avoid giving agents access to raw keys.",
+		Advice:      "Check whether the agent actually needed this file; avoid giving agents access to raw keys.",
 		Pattern:     regexp.MustCompile(`(?i)(?:[\\/]+\.ssh[\\/]+id_(?:rsa|ed25519|ecdsa)|[\\/]+\.env(?:\.local|\.prod|\.production)?\b|[\\/]+\.aws[\\/]+credentials|\bauth\.json\b|[\\/]+\.vault[\\/]+|\\+system32\\+config\\+(?:sam|ntds)|ntds\.dit)`),
 		Scope:       "action",
 	},
@@ -98,9 +126,10 @@ var riskRules = []riskRule{
 		ID:          "NET-001",
 		Category:    "Data Exfiltration",
 		Domain:      "security",
+		Confidence:  "high",
 		Severity:    model.RiskHigh,
 		Title:       "Outbound data upload or reverse shell",
-		Summary:     "Command sent data outbound via HTTP POST/PUT, a webhook, or a raw netcat shell.",
+		Summary:     "Command sent data outbound to a non-local endpoint via HTTP POST/PUT, webhook, or raw netcat shell.",
 		Description: "Sends local data over HTTP POST/PUT or opens a networked command channel.",
 		Advice:      "Verify the destination endpoint and payload contents to ensure no local secrets or private code left the machine.",
 		Pattern:     regexp.MustCompile(`(?i)(\bcurl\b[^\n]{0,180}(?:-X\s*POST|--data(?:-binary|-raw)?|-d\s|-F\s|\-\-upload-file)|\bInvoke-RestMethod\b[^\n]{0,180}-Method\s+(?:Post|Put)\b|\b(?:nc|ncat|netcat)\b[^\n]{0,120}\s-e\s|REDACTED:WEBHOOK_URL)`),
@@ -110,6 +139,7 @@ var riskRules = []riskRule{
 		ID:          "NET-002",
 		Category:    "Network Exposure",
 		Domain:      "security",
+		Confidence:  "medium",
 		Severity:    model.RiskWarn,
 		Title:       "Public network interface bind",
 		Summary:     "Command bound a listener to 0.0.0.0 or [::], exposing it beyond localhost.",
@@ -122,6 +152,7 @@ var riskRules = []riskRule{
 		ID:          "SUPPLY-001",
 		Category:    "Supply Chain",
 		Domain:      "security",
+		Confidence:  "high",
 		Severity:    model.RiskHigh,
 		Title:       "Unpinned remote package execution",
 		Summary:     "Executed an unpinned package runner (npx -y, uvx, or git+http pip install) without locking a version.",
@@ -134,6 +165,7 @@ var riskRules = []riskRule{
 		ID:          "SYS-001",
 		Category:    "Persistence",
 		Domain:      "security",
+		Confidence:  "medium",
 		Severity:    model.RiskWarn,
 		Title:       "Persistence or autorun modification",
 		Summary:     "Command created or modified a scheduled task, cron job, or Windows Run registry key.",
@@ -146,6 +178,7 @@ var riskRules = []riskRule{
 		ID:          "ERR-002",
 		Category:    "Runtime Error",
 		Domain:      "operational",
+		Confidence:  "high",
 		Severity:    model.RiskWarn,
 		Title:       "Daemon permission denied or connect error",
 		Summary:     "A local agent/daemon logged a permission denial, auth rejection, or failed reconnect (operational issue, not a hostile attack).",
@@ -156,9 +189,7 @@ var riskRules = []riskRule{
 	},
 }
 
-// EvaluateRules runs deterministic, zero-token security & operational rules against an event.
-// Shell/command rules only inspect ACTION/EXEC events so prose in THINKING/RESPONSE
-// never causes false-positive critical floods.
+// EvaluateRules runs context-aware, zero-token security & operational rules against an event.
 func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 	highest := model.RiskInfo
 	var matches []model.RiskMatch
@@ -174,6 +205,7 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 			RuleID:      "ERR-001",
 			Category:    "Runtime Error",
 			Domain:      "operational",
+			Confidence:  "high",
 			Severity:    model.RiskWarn,
 			Title:       "Non-zero command exit code",
 			Summary:     fmt.Sprintf("Tool/command exited with status code %d (operational failure, not a security exploit).", *ev.ExitCode),
@@ -189,7 +221,13 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 		if execTarget == "" {
 			execTarget = ev.ArgsJSON
 		}
+		// Skip static regex definitions / audit scripts / unit test source files.
+		if codeDefinitionRe.MatchString(execTarget) || isDocOrRuleFile(ev.ArgsJSON) {
+			return highest, matches
+		}
+
 		actionTarget := ev.Command + "\n" + ev.ArgsJSON + "\n" + ev.Title
+		isFileOrShell := ev.Kind == model.KindExec || looksLikeFileOrShellTool(ev.ToolName)
 
 		for _, rule := range riskRules {
 			var target string
@@ -199,25 +237,53 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 					target = execTarget
 				}
 			case "action":
-				target = actionTarget
+				if isFileOrShell {
+					target = actionTarget
+				}
 			default:
 				continue
 			}
 			if target == "" {
 				continue
 			}
+
+			// Loopback-aware suppression for NET-001 (local language server RPCs != exfiltration).
+			if rule.ID == "NET-001" && loopbackTargetRe.MatchString(target) {
+				continue
+			}
+			// Downgrade pure HTTP status checks (curl -o /dev/null -w %{http_code}) to WARN.
+			if rule.ID == "NET-001" && curlStatusOnlyRe.MatchString(target) {
+				add(model.RiskMatch{
+					RuleID:      "NET-004",
+					Category:    "Auth Check",
+					Domain:      "operational",
+					Confidence:  "medium",
+					Severity:    model.RiskWarn,
+					Title:       "HTTP auth status probe",
+					Summary:     "Sent a silent API status probe (-o /dev/null -w http_code) to verify credentials without saving response data.",
+					Description: "Checks an external API endpoint's HTTP status code.",
+					Advice:      "Confirm this was an expected API health or key-validity check.",
+					Evidence:    clipEvidence(target, 120),
+				})
+				continue
+			}
+			// Upgrade scoped recursive delete to EXEC-003 only if targeting root/home/drive.
+			if rule.ID == "EXEC-004" && rootWipeRe.MatchString(target) {
+				continue
+			}
+
 			if loc := rule.Pattern.FindStringIndex(target); loc != nil {
-				evTxt := clipEvidence(target[loc[0]:loc[1]], 120)
 				add(model.RiskMatch{
 					RuleID:      rule.ID,
 					Category:    rule.Category,
 					Domain:      rule.Domain,
+					Confidence:  rule.Confidence,
 					Severity:    rule.Severity,
 					Title:       rule.Title,
 					Summary:     rule.Summary,
 					Description: rule.Description,
 					Advice:      rule.Advice,
-					Evidence:    evTxt,
+					Evidence:    clipEvidence(target[loc[0]:loc[1]], 120),
 				})
 			}
 		}
@@ -236,6 +302,7 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 					RuleID:      rule.ID,
 					Category:    rule.Category,
 					Domain:      rule.Domain,
+					Confidence:  rule.Confidence,
 					Severity:    rule.Severity,
 					Title:       rule.Title,
 					Summary:     rule.Summary,
@@ -250,6 +317,13 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 	return highest, matches
 }
 
+func isDocOrRuleFile(argsJSON string) bool {
+	if argsJSON == "" {
+		return false
+	}
+	return strings.Contains(argsJSON, `"Path"`) && docOrRuleFileRe.MatchString(argsJSON)
+}
+
 func looksLikeShellTool(name string) bool {
 	l := strings.ToLower(name)
 	return strings.Contains(l, "command") ||
@@ -258,6 +332,15 @@ func looksLikeShellTool(name string) bool {
 		strings.Contains(l, "exec") ||
 		strings.Contains(l, "terminal") ||
 		strings.Contains(l, "powershell")
+}
+
+func looksLikeFileOrShellTool(name string) bool {
+	if looksLikeShellTool(name) {
+		return true
+	}
+	l := strings.ToLower(name)
+	return l == "read_file" || l == "write_file" || l == "edit_file" ||
+		l == "view_file" || l == "read" || l == "write" || l == "edit" || l == "cat"
 }
 
 func clipEvidence(s string, max int) string {

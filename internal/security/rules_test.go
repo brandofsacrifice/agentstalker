@@ -35,14 +35,24 @@ func TestEvaluateRules(t *testing.T) {
 			wantRule: "EXEC-002",
 		},
 		{
-			name: "destructive rm",
+			name: "destructive root rm",
 			ev: model.Event{
 				Kind:     model.KindExec,
 				ToolName: "run_command",
-				Command:  "rm -rf /tmp-or-not && rm -rf /",
+				Command:  "rm -rf /",
 			},
 			wantRisk: model.RiskHigh,
 			wantRule: "EXEC-003",
+		},
+		{
+			name: "scoped subfolder remove-item is warn",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `Remove-Item 'C:\Users\demo\project\old-skill' -Recurse -Force`,
+			},
+			wantRisk: model.RiskWarn,
+			wantRule: "EXEC-004",
 		},
 		{
 			name: "ssh key read action",
@@ -53,6 +63,43 @@ func TestEvaluateRules(t *testing.T) {
 			},
 			wantRisk: model.RiskHigh,
 			wantRule: "CRED-001",
+		},
+		{
+			name: "send_message mentioning .env does not false-positive",
+			ev: model.Event{
+				Kind:     model.KindAction,
+				ToolName: "send_message",
+				ArgsJSON: `{"Message":"Remember to check /home/app/.env"}`,
+			},
+			wantRisk: model.RiskInfo,
+		},
+		{
+			name: "loopback language server Invoke-RestMethod POST does not false-positive",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `Invoke-RestMethod -Uri "http://127.0.0.1:1234/exa.language_server_pb.LanguageServerService/Status" -Method Post`,
+			},
+			wantRisk: model.RiskInfo,
+		},
+		{
+			name: "regex definition script does not false-positive",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `python -c "re.compile(r'--dangerously-skip-permissions')"`,
+			},
+			wantRisk: model.RiskInfo,
+		},
+		{
+			name: "curl status probe downgraded to NET-004 warn",
+			ev: model.Event{
+				Kind:     model.KindExec,
+				ToolName: "run_command",
+				Command:  `curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $k" -X POST https://api.example.com/check`,
+			},
+			wantRisk: model.RiskWarn,
+			wantRule: "NET-004",
 		},
 		{
 			name: "unpinned npx",
@@ -75,7 +122,7 @@ func TestEvaluateRules(t *testing.T) {
 			wantRule: "ERR-001",
 		},
 		{
-			name:     "curl pipe python json parse is warn not critical",
+			name: "curl pipe python json parse is warn not critical",
 			ev: model.Event{
 				Kind:     model.KindExec,
 				ToolName: "run_command",
