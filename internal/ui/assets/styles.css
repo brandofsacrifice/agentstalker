@@ -806,3 +806,55 @@ html, body {
   color: var(--emerald); font-family: var(--font-mono); font-size: 11px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
+
+/* v0.10.0 SOC Triage Inbox */
+.triage-header-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ttab {
+  padding: 3px 8px; border-radius: 5px;
+  border: 1px solid transparent; background: transparent;
+  color: var(--text-muted); font-family: var(--font-mono); font-size: 9.5px;
+  cursor: pointer; transition: all 0.14s ease;
+}
+.ttab:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+.ttab.active { color: var(--emerald); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.1); }
+.triage-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(148, 163, 184, 0.16);
+}
+.triage-btn {
+  padding: 4px 8px; border-radius: 5px; cursor: pointer;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(15, 23, 42, 0.72);
+  color: var(--text-muted); transition: all 0.14s ease;
+}
+.triage-btn:hover { color: var(--text); border-color: rgba(148, 163, 184, 0.5); }
+.triage-btn.resolve { color: var(--emerald); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.1); }
+.triage-btn.resolve:hover { background: rgba(52, 211, 153, 0.2); }
+.triage-btn.fp { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.08); }
+.triage-btn.fp:hover { background: rgba(56, 189, 248, 0.18); }
+.triage-btn.accept { color: var(--amber); border-color: rgba(251, 191, 36, 0.4); background: rgba(251, 191, 36, 0.08); }
+.triage-btn.accept:hover { background: rgba(251, 191, 36, 0.18); }
+.triage-btn.handoff { color: #c4b5fd; border-color: rgba(167, 139, 250, 0.45); background: rgba(167, 139, 250, 0.12); }
+.triage-btn.handoff:hover { background: rgba(167, 139, 250, 0.24); }
+.finding-id-pill {
+  font-family: var(--font-mono); font-size: 9px; padding: 2px 6px; border-radius: 4px;
+  background: rgba(34, 211, 238, 0.08); border: 1px solid rgba(34, 211, 238, 0.25); color: var(--cyan);
+}
+.source-loc-badge {
+  font-family: var(--font-mono); font-size: 9.5px; color: var(--text-muted);
+  background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 4px; padding: 2px 6px; word-break: break-all;
+}
+.resolved-card {
+  display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
+  padding: 10px 12px; border-radius: 8px;
+  background: rgba(14, 21, 36, 0.72); border: 1px solid rgba(52, 211, 153, 0.25);
+}
+.resolved-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.resolved-note { font-size: 11px; color: var(--text); }
+.inbox-zero-banner {
+  display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 9, 15, 0.85));
+}
+.inbox-zero-title { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--emerald); letter-spacing: 0.04em; }

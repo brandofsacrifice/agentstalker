@@ -20,6 +20,7 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/model"
 	"github.com/brandofsacrifice/agentstalker/internal/procmon"
 	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/brandofsacrifice/agentstalker/internal/triage"
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 )
@@ -121,6 +122,7 @@ type HostOptions struct {
 	Store           *store.Store
 	Adapters        *adapters.Manager
 	Radar           *procmon.Monitor
+	Triage          *triage.Manager
 }
 
 type ipcRequest struct {
@@ -144,6 +146,7 @@ type hostState struct {
 	store    *store.Store
 	adapters *adapters.Manager
 	radar    *procmon.Monitor
+	triage   *triage.Manager
 
 	pushMu    sync.Mutex
 	pushQueue []string
@@ -253,6 +256,7 @@ func Run(opts HostOptions) error {
 		store:    opts.Store,
 		adapters: opts.Adapters,
 		radar:    opts.Radar,
+		triage:   opts.Triage,
 	}
 	activeHost = h
 
@@ -561,16 +565,118 @@ func (h *hostState) handleIPC(raw string) {
 
 	case "getSecurityMatrix":
 		var p struct {
-			Domain string `json:"domain"`
+			Domain     string `json:"domain"`
+			TriageView string `json:"triage_view"`
 		}
 		_ = json.Unmarshal(req.Payload, &p)
 		filter := model.EventFilter{MinRisk: model.RiskWarn, Limit: 300}
 		if p.Domain == "security" || p.Domain == "operational" {
 			filter.Domain = p.Domain
 		}
+		flagged := h.store.QueryEvents(filter, true)
+		if p.TriageView == "" || p.TriageView == "open" {
+			openOnly := make([]model.Event, 0, len(flagged))
+			for _, ev := range flagged {
+				if ev.TriageStatus == "" {
+					openOnly = append(openOnly, ev)
+				}
+			}
+			flagged = openOnly
+		}
+		var resolutions []model.TriageResolution
+		if h.triage != nil {
+			resolutions = h.triage.List()
+		}
 		reply(true, map[string]any{
-			"posture": h.store.Posture(),
-			"flagged": h.store.QueryEvents(filter, true),
+			"posture":       h.store.Posture(),
+			"flagged":       flagged,
+			"open_findings": h.store.OpenFindings(),
+			"resolutions":   resolutions,
+		}, "")
+
+	case "resolveFinding":
+		var p model.TriageResolution
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid resolve payload")
+			return
+		}
+		if h.triage == nil {
+			reply(false, nil, "triage manager unavailable")
+			return
+		}
+		if p.ResolvedBy == "" {
+			p.ResolvedBy = "user"
+		}
+		if err := h.triage.Resolve(p); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		_ = h.store.SyncOpenFindings()
+		if h.adapters != nil {
+			h.adapters.Ingest(model.Event{
+				AgentType:    "custom",
+				SessionID:    "procmon-audit",
+				SessionTitle: "AgentStalker Audit Trail",
+				Kind:         model.KindSystem,
+				ToolName:     "triage",
+				Title:        fmt.Sprintf("Triaged %s → %s", p.FindingID, p.Status),
+				Body:         p.Note,
+			})
+		}
+		flagged := h.store.QueryEvents(model.EventFilter{MinRisk: model.RiskWarn, Domain: "security", Limit: 300}, true)
+		openOnly := make([]model.Event, 0, len(flagged))
+		for _, ev := range flagged {
+			if ev.TriageStatus == "" {
+				openOnly = append(openOnly, ev)
+			}
+		}
+		reply(true, map[string]any{
+			"posture":       h.store.Posture(),
+			"flagged":       openOnly,
+			"open_findings": h.store.OpenFindings(),
+			"resolutions":   h.triage.List(),
+		}, "")
+
+	case "reopenFinding":
+		var p struct {
+			FindingID string `json:"finding_id"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid reopen payload")
+			return
+		}
+		if h.triage == nil {
+			reply(false, nil, "triage manager unavailable")
+			return
+		}
+		if err := h.triage.Reopen(p.FindingID); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		_ = h.store.SyncOpenFindings()
+		if h.adapters != nil {
+			h.adapters.Ingest(model.Event{
+				AgentType:    "custom",
+				SessionID:    "procmon-audit",
+				SessionTitle: "AgentStalker Audit Trail",
+				Kind:         model.KindSystem,
+				ToolName:     "triage",
+				Title:        fmt.Sprintf("Reopened finding %s", p.FindingID),
+				Body:         "Returned finding to Open SOC Triage queue.",
+			})
+		}
+		flagged := h.store.QueryEvents(model.EventFilter{MinRisk: model.RiskWarn, Domain: "security", Limit: 300}, true)
+		openOnly := make([]model.Event, 0, len(flagged))
+		for _, ev := range flagged {
+			if ev.TriageStatus == "" {
+				openOnly = append(openOnly, ev)
+			}
+		}
+		reply(true, map[string]any{
+			"posture":       h.store.Posture(),
+			"flagged":       openOnly,
+			"open_findings": h.store.OpenFindings(),
+			"resolutions":   h.triage.List(),
 		}, "")
 
 	case "getSources":

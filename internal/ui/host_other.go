@@ -8,6 +8,7 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/adapters"
 	"github.com/brandofsacrifice/agentstalker/internal/procmon"
 	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/brandofsacrifice/agentstalker/internal/triage"
 )
 
 type HostOptions struct {
@@ -17,6 +18,7 @@ type HostOptions struct {
 	Store           *store.Store
 	Adapters        *adapters.Manager
 	Radar           *procmon.Monitor
+	Triage          *triage.Manager
 }
 
 func Run(_ HostOptions) error {

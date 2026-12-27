@@ -27,6 +27,8 @@
       redaction_by_type: {},
       redaction_hits: [],
       detector_catalog: [],
+      resolved_count: 0,
+      triage_resolutions: [],
     },
     totalStored: 0,
     selectedSession: '',
@@ -44,7 +46,9 @@
     showCleanDetectors: false,
     secDomain: 'security',
     secExactRisk: '',
+    secTriageView: 'open',
     flagged: [],
+    resolutions: [],
     paletteItems: [],
     fleetSearch: '',
     graph: { nodes: [], edges: [] },
@@ -692,6 +696,23 @@
     }
 
     // Risk Audit Tab
+    if (ev.finding_id || ev.source_line) {
+      const metaRow = el('div', 'triage-bar');
+      metaRow.style.marginTop = '0';
+      metaRow.style.marginBottom = '10px';
+      metaRow.style.borderTop = 'none';
+      metaRow.style.paddingTop = '0';
+      if (ev.finding_id) metaRow.appendChild(el('span', 'finding-id-pill', ev.finding_id));
+      if (ev.source_path) {
+        const loc = ev.source_path + (ev.source_line ? ':' + ev.source_line : '');
+        metaRow.appendChild(el('span', 'source-loc-badge', loc));
+      }
+      metaRow.appendChild(el('span', 'mini-pill ' + (ev.triage_status ? 'pill-emerald' : 'pill-warn'), ev.triage_status ? ev.triage_status.toUpperCase() : 'OPEN'));
+      host.appendChild(metaRow);
+    }
+    if (ev.triage_note) {
+      host.appendChild(el('div', 'pane-meta', 'Resolution note: ' + ev.triage_note));
+    }
     const rules = ev.risk_rules || [];
     if (!rules.length) {
       const ok = el('div', 'shield-banner clean');
@@ -714,9 +735,45 @@
     if (ev.redacted_count > 0) {
       const sh = el('div', 'shield-banner found');
       sh.appendChild(el('div', 'shield-banner-title', 'CLEARTEXT PATTERN MASKED IN UI (' + ev.redacted_count + ')'));
+      const locText = ev.source_path ? (ev.source_path + (ev.source_line ? ':' + ev.source_line : '')) : '';
       sh.appendChild(el('div', '', 'Detected in source log: ' + (ev.redacted_types || []).join(', ') + '. Raw text was scrubbed before entering memory and is still inside the source file below.'));
-      if (ev.source_path) sh.appendChild(el('div', 'hit-path', ev.source_path));
+      if (locText) sh.appendChild(el('div', 'hit-path', locText));
       host.appendChild(sh);
+    }
+    if (ev.finding_id && (rules.length || ev.redacted_count > 0)) {
+      const bar = el('div', 'triage-bar');
+      if (!ev.triage_status) {
+        const rBtn = el('button', 'triage-btn resolve', '✓ RESOLVE');
+        rBtn.type = 'button';
+        rBtn.addEventListener('click', () => resolveFindingAction({
+          finding_id: ev.finding_id,
+          status: 'resolved',
+          note: 'Marked resolved from Event Inspector',
+          rule_id: rules[0] ? rules[0].rule_id : (ev.redacted_types || [])[0] || '',
+          title: rules[0] ? rules[0].title : ev.title,
+          severity: ev.risk_level || 'warn',
+          session_id: ev.session_id,
+          session_title: ev.session_title,
+          source_path: ev.source_path,
+          source_line: ev.source_line || 0,
+        }));
+        bar.appendChild(rBtn);
+      } else {
+        const roBtn = el('button', 'triage-btn', 'REOPEN');
+        roBtn.type = 'button';
+        roBtn.addEventListener('click', () => reopenFindingAction(ev.finding_id));
+        bar.appendChild(roBtn);
+      }
+      const loc = (ev.source_path || 'log') + (ev.source_line ? ':' + ev.source_line : '');
+      const ruleLbl = rules[0] ? rules[0].rule_id : ((ev.redacted_types || [])[0] || 'FLAG');
+      const hBtn = el('button', 'triage-btn handoff', 'HAND OFF TO AGENT');
+      hBtn.type = 'button';
+      hBtn.addEventListener('click', () => copyString(
+        'Use the agentstalker-triage skill to investigate and clear finding ' + ev.finding_id + ' (' + ruleLbl + ' in ' + loc + ').',
+        'agent handoff prompt'
+      ));
+      bar.appendChild(hBtn);
+      host.appendChild(bar);
     }
   }
 
@@ -1352,7 +1409,10 @@
 
     $('dc-sec').textContent = fmtNum(secTotal);
     $('dc-op').textContent = fmtNum(opTotal);
+    const resCountEl = $('tc-res');
+    if (resCountEl) resCountEl.textContent = fmtNum(state.posture.resolved_count || (state.resolutions || []).length);
     document.querySelectorAll('.dtab').forEach((b) => b.classList.toggle('active', b.dataset.domain === state.secDomain));
+    document.querySelectorAll('.ttab').forEach((b) => b.classList.toggle('active', b.dataset.tview === state.secTriageView));
 
     const tHost = $('sec-tiles');
     clearNode(tHost);
@@ -1384,82 +1444,160 @@
       tHost.appendChild(btn);
     }
 
-    // Group repeated alerts (RuleID + Title + SessionID) so loops never bury real findings.
+    // Group repeated alerts (FindingID / RuleID + SessionID + Title) so loops never bury real findings.
     const fHost = $('flagged-table');
     clearNode(fHost);
-    const items = state.flagged.filter((ev) => !state.secExactRisk || ev.risk_level === state.secExactRisk);
-    if (!items.length) {
-      fHost.appendChild(el('div', 'empty-state', state.secDomain === 'security' ? 'Zero matching security risks. Clean posture.' : 'No matching operational errors.'));
-    } else {
-      const groups = new Map();
-      for (const ev of items) {
-        const primaryRule = (ev.risk_rules && ev.risk_rules[0]) || {
-          rule_id: 'FLAG',
-          title: ev.title,
-          summary: ev.title,
-          description: '',
-          advice: 'Inspect the event payload for full context.',
-          domain: 'security',
-        };
-        const gKey = primaryRule.rule_id + '|' + ev.session_id + '|' + (ev.command || ev.title).slice(0, 60);
-        if (!groups.has(gKey)) {
-          groups.set(gKey, { key: gKey, rule: primaryRule, latest: ev, count: 0 });
+    if (state.secTriageView === 'resolved') {
+      const resList = state.resolutions || state.posture.triage_resolutions || [];
+      if (!resList.length) {
+        fHost.appendChild(el('div', 'empty-state', 'No resolved findings yet. Triaged items appear here with full audit history.'));
+      } else {
+        for (const r of resList) {
+          const card = el('div', 'resolved-card');
+          const head = el('div', 'resolved-card-head');
+          const left = el('div', 'risk-btn-row');
+          left.appendChild(el('span', 'finding-id-pill', r.finding_id));
+          left.appendChild(el('span', 'mini-pill pill-emerald', (r.status || 'resolved').replace('_', ' ').toUpperCase()));
+          if (r.severity) left.appendChild(el('span', 'mini-pill pill-muted', r.severity.toUpperCase()));
+          head.appendChild(left);
+          const roBtn = el('button', 'triage-btn', 'REOPEN');
+          roBtn.type = 'button';
+          roBtn.addEventListener('click', () => reopenFindingAction(r.finding_id));
+          head.appendChild(roBtn);
+          card.appendChild(head);
+          if (r.title) card.appendChild(el('div', 'risk-group-title', r.title));
+          if (r.note) card.appendChild(el('div', 'resolved-note', r.note));
+          if (r.source_path) {
+            card.appendChild(el('div', 'source-loc-badge', r.source_path + (r.source_line ? ':' + r.source_line : '')));
+          }
+          card.appendChild(el('div', 'ev-meta', (r.rule_id ? r.rule_id + ' · ' : '') + 'by ' + (r.resolved_by || 'user') + ' · ' + fmtTime(r.resolved_at)));
+          fHost.appendChild(card);
         }
-        groups.get(gKey).count++;
       }
-
-      for (const g of groups.values()) {
-        const expanded = state.expandedRiskGroups.has(g.key);
-        const ev = g.latest;
-        const r = g.rule;
-        const card = el('div', 'risk-group-card sev-' + ev.risk_level);
-        const head = el('button', 'risk-group-head');
-        head.type = 'button';
-        head.appendChild(el('span', 'mini-pill pill-' + ev.risk_level, ev.risk_level.toUpperCase()));
-
-        const mid = el('div', '');
-        mid.appendChild(el('div', 'risk-group-title', r.title || ev.title));
-        mid.appendChild(el('div', 'risk-group-summary', r.summary || ev.title));
-        mid.appendChild(el('div', 'ev-meta', r.rule_id + ' · ' + ev.agent_type + ' · ' + (ev.session_title || ev.session_id) + ' · ' + fmtTime(ev.timestamp)));
-        head.appendChild(mid);
-
-        const right = el('div', 'risk-group-right');
-        if (g.count > 1) right.appendChild(el('span', 'mini-pill pill-muted', '×' + g.count));
-        right.appendChild(el('span', 'pane-meta', expanded ? '▾' : '▸'));
-        head.appendChild(right);
-
-        head.addEventListener('click', () => {
-          if (state.expandedRiskGroups.has(g.key)) state.expandedRiskGroups.delete(g.key);
-          else state.expandedRiskGroups.add(g.key);
-          renderSecurity();
-        });
-        card.appendChild(head);
-
-        if (expanded) {
-          const body = el('div', 'risk-group-body');
-          body.appendChild(el('div', 'risk-card-desc', 'Why it flagged: ' + (r.summary || r.description || ev.title)));
-          if (r.evidence) body.appendChild(el('div', 'risk-evidence', 'Matched pattern: ' + r.evidence));
-          if (r.advice) body.appendChild(el('div', 'risk-advice', 'Recommended check: ' + r.advice));
-          if (ev.command) body.appendChild(el('pre', 'code-block', ev.command));
-          const btnRow = el('div', 'risk-btn-row');
-          const inspectBtn = el('button', 'mini-btn', 'INSPECT IN LIVE FEED →');
-          inspectBtn.type = 'button';
-          inspectBtn.addEventListener('click', () => {
-            switchView('feed');
-            selectEvent(ev.id);
-          });
-          const copyBtn = el('button', 'mini-btn', 'COPY REDACTED BRIEF');
-          copyBtn.type = 'button';
-          copyBtn.addEventListener('click', () => {
-            const brief = `[${ev.risk_level.toUpperCase()}] ${r.rule_id} - ${r.title}\nAgent: ${ev.agent_type} (${ev.session_title || ev.session_id})\nSummary: ${r.summary || ''}\nEvidence: ${r.evidence || ''}\nAdvice: ${r.advice || ''}\nCommand: ${ev.command || ev.title}`;
-            copyString(brief, 'redacted risk brief');
-          });
-          btnRow.appendChild(inspectBtn);
-          btnRow.appendChild(copyBtn);
-          body.appendChild(btnRow);
-          card.appendChild(body);
+    } else {
+      const items = state.flagged.filter((ev) => !state.secExactRisk || ev.risk_level === state.secExactRisk);
+      if (!items.length) {
+        if (state.secDomain === 'security' && secTotal === 0) {
+          const iz = el('div', 'inbox-zero-banner');
+          iz.appendChild(el('div', 'inbox-zero-title', '✓ INBOX ZERO · ALL SECURITY FINDINGS TRIAGED'));
+          iz.appendChild(el('div', 'pane-meta', (state.posture.resolved_count || 0) + ' finding(s) resolved in persistent audit history. New alerts will pop here automatically.'));
+          fHost.appendChild(iz);
+        } else {
+          fHost.appendChild(el('div', 'empty-state', state.secDomain === 'security' ? 'Zero matching open security risks.' : 'No matching open operational errors.'));
         }
-        fHost.appendChild(card);
+      } else {
+        const groups = new Map();
+        for (const ev of items) {
+          const primaryRule = (ev.risk_rules && ev.risk_rules[0]) || {
+            rule_id: 'FLAG',
+            title: ev.title,
+            summary: ev.title,
+            description: '',
+            advice: 'Inspect the event payload for full context.',
+            domain: 'security',
+          };
+          const gKey = ev.finding_id || (primaryRule.rule_id + '|' + ev.session_id + '|' + (ev.command || ev.title).slice(0, 60));
+          if (!groups.has(gKey)) {
+            groups.set(gKey, { key: gKey, rule: primaryRule, latest: ev, count: 0 });
+          }
+          groups.get(gKey).count++;
+        }
+
+        for (const g of groups.values()) {
+          const expanded = state.expandedRiskGroups.has(g.key);
+          const ev = g.latest;
+          const r = g.rule;
+          const fid = ev.finding_id || '';
+          const loc = ev.source_path ? (ev.source_path + (ev.source_line ? ':' + ev.source_line : '')) : '';
+          const card = el('div', 'risk-group-card sev-' + ev.risk_level);
+          const head = el('button', 'risk-group-head');
+          head.type = 'button';
+          head.appendChild(el('span', 'mini-pill pill-' + ev.risk_level, ev.risk_level.toUpperCase()));
+
+          const mid = el('div', '');
+          mid.appendChild(el('div', 'risk-group-title', r.title || ev.title));
+          mid.appendChild(el('div', 'risk-group-summary', r.summary || ev.title));
+          mid.appendChild(el('div', 'ev-meta', (fid ? fid + ' · ' : '') + r.rule_id + ' · ' + ev.agent_type + ' · ' + (ev.session_title || ev.session_id) + ' · ' + fmtTime(ev.timestamp)));
+          head.appendChild(mid);
+
+          const right = el('div', 'risk-group-right');
+          if (g.count > 1) right.appendChild(el('span', 'mini-pill pill-muted', '×' + g.count));
+          right.appendChild(el('span', 'pane-meta', expanded ? '▾' : '▸'));
+          head.appendChild(right);
+
+          head.addEventListener('click', () => {
+            if (state.expandedRiskGroups.has(g.key)) state.expandedRiskGroups.delete(g.key);
+            else state.expandedRiskGroups.add(g.key);
+            renderSecurity();
+          });
+          card.appendChild(head);
+
+          if (expanded) {
+            const body = el('div', 'risk-group-body');
+            if (fid || loc) {
+              const idRow = el('div', 'risk-btn-row');
+              if (fid) idRow.appendChild(el('span', 'finding-id-pill', fid));
+              if (loc) idRow.appendChild(el('span', 'source-loc-badge', loc));
+              body.appendChild(idRow);
+            }
+            body.appendChild(el('div', 'risk-card-desc', 'Why it flagged: ' + (r.summary || r.description || ev.title)));
+            if (r.evidence) body.appendChild(el('div', 'risk-evidence', 'Matched pattern: ' + r.evidence));
+            if (r.advice) body.appendChild(el('div', 'risk-advice', 'Recommended check: ' + r.advice));
+            if (ev.command) body.appendChild(el('pre', 'code-block', ev.command));
+            const btnRow = el('div', 'risk-btn-row');
+            const inspectBtn = el('button', 'mini-btn', 'INSPECT IN LIVE FEED →');
+            inspectBtn.type = 'button';
+            inspectBtn.addEventListener('click', () => {
+              switchView('feed');
+              selectEvent(ev.id);
+            });
+            const copyBtn = el('button', 'mini-btn', 'COPY REDACTED BRIEF');
+            copyBtn.type = 'button';
+            copyBtn.addEventListener('click', () => {
+              const brief = `[${ev.risk_level.toUpperCase()}] ${fid ? fid + ' ' : ''}${r.rule_id} - ${r.title}\nAgent: ${ev.agent_type} (${ev.session_title || ev.session_id})\nSource: ${loc || 'n/a'}\nSummary: ${r.summary || ''}\nEvidence: ${r.evidence || ''}\nAdvice: ${r.advice || ''}\nCommand: ${ev.command || ev.title}`;
+              copyString(brief, 'redacted risk brief');
+            });
+            btnRow.appendChild(inspectBtn);
+            btnRow.appendChild(copyBtn);
+            body.appendChild(btnRow);
+
+            if (fid) {
+              const tBar = el('div', 'triage-bar');
+              const basePayload = {
+                finding_id: fid,
+                rule_id: r.rule_id,
+                title: r.title || ev.title,
+                severity: ev.risk_level,
+                session_id: ev.session_id,
+                session_title: ev.session_title,
+                source_path: ev.source_path,
+                source_line: ev.source_line || 0,
+              };
+              const resBtn = el('button', 'triage-btn resolve', '✓ RESOLVE');
+              resBtn.type = 'button';
+              resBtn.addEventListener('click', () => resolveFindingAction({ ...basePayload, status: 'resolved', note: 'Reviewed and cleared by user' }));
+              const fpBtn = el('button', 'triage-btn fp', 'FALSE POSITIVE');
+              fpBtn.type = 'button';
+              fpBtn.addEventListener('click', () => resolveFindingAction({ ...basePayload, status: 'false_positive', note: 'Dismissed as false positive' }));
+              const accBtn = el('button', 'triage-btn accept', 'ACCEPT RISK');
+              accBtn.type = 'button';
+              accBtn.addEventListener('click', () => resolveFindingAction({ ...basePayload, status: 'accepted_risk', note: 'Intentional local action (accepted)' }));
+              const handBtn = el('button', 'triage-btn handoff', 'HAND OFF TO AGENT');
+              handBtn.type = 'button';
+              handBtn.addEventListener('click', () => copyString(
+                'Use the agentstalker-triage skill to investigate and clear finding ' + fid + ' (' + r.rule_id + ' in ' + (loc || ev.session_title || ev.session_id) + ').',
+                'agent handoff prompt'
+              ));
+              tBar.appendChild(resBtn);
+              tBar.appendChild(fpBtn);
+              tBar.appendChild(accBtn);
+              tBar.appendChild(handBtn);
+              body.appendChild(tBar);
+            }
+            card.appendChild(body);
+          }
+          fHost.appendChild(card);
+        }
       }
     }
 
@@ -1511,20 +1649,48 @@
           } else {
             for (const item of list.slice(0, 12)) {
               const row = el('div', 'hit-item');
+              const loc = item.source_path ? (item.source_path + (item.source_line ? ':' + item.source_line : '')) : '';
               row.appendChild(el('div', '', item.agent_type + ' · ' + (item.session_title || item.session_id) + ' · ' + fmtTime(item.timestamp)));
-              if (item.source_path) row.appendChild(el('div', 'hit-path', item.source_path));
+              if (item.finding_id) row.appendChild(el('span', 'finding-id-pill', item.finding_id));
+              if (loc) row.appendChild(el('div', 'hit-path', loc));
               const btns = el('div', 'risk-btn-row');
               const goBtn = el('button', 'mini-btn', 'INSPECT MASKED EVENT →');
               goBtn.type = 'button';
               goBtn.addEventListener('click', () => { switchView('feed'); selectEvent(item.event_id); });
               btns.appendChild(goBtn);
-              if (item.source_path) {
-                const cpBtn = el('button', 'mini-btn', 'COPY LOG PATH');
+              if (loc) {
+                const cpBtn = el('button', 'mini-btn', 'COPY PATH:LINE');
                 cpBtn.type = 'button';
-                cpBtn.addEventListener('click', () => copyString(item.source_path, 'source log path'));
+                cpBtn.addEventListener('click', () => copyString(loc, 'source path:line'));
                 btns.appendChild(cpBtn);
               }
               row.appendChild(btns);
+              if (item.finding_id) {
+                const tBar = el('div', 'triage-bar');
+                const clrBtn = el('button', 'triage-btn resolve', '✓ MARK ROTATED & CLEARED');
+                clrBtn.type = 'button';
+                clrBtn.addEventListener('click', () => resolveFindingAction({
+                  finding_id: item.finding_id,
+                  status: 'resolved',
+                  note: 'Credential vaulted/rotated and cleared by user',
+                  rule_id: item.rule_type,
+                  title: 'Cleartext ' + (item.label || item.rule_type) + ' in source log',
+                  severity: 'critical',
+                  session_id: item.session_id,
+                  session_title: item.session_title,
+                  source_path: item.source_path,
+                  source_line: item.source_line || 0,
+                }));
+                const handBtn = el('button', 'triage-btn handoff', 'HAND OFF TO AGENT');
+                handBtn.type = 'button';
+                handBtn.addEventListener('click', () => copyString(
+                  'Use the agentstalker-triage skill to help me vault/rotate and scrub finding ' + item.finding_id + ' (' + item.rule_type + ' at ' + (loc || 'unknown') + ').',
+                  'agent secret-remediation prompt'
+                ));
+                tBar.appendChild(clrBtn);
+                tBar.appendChild(handBtn);
+                row.appendChild(tBar);
+              }
               hl.appendChild(row);
             }
           }
@@ -1910,11 +2076,48 @@
 
   async function loadSecurityMatrix() {
     try {
-      const res = await rpc('getSecurityMatrix', { domain: state.secDomain === 'all' ? '' : state.secDomain });
+      const res = await rpc('getSecurityMatrix', {
+        domain: state.secDomain === 'all' ? '' : state.secDomain,
+        triage_view: state.secTriageView,
+      });
       state.posture = res.posture || state.posture;
       state.flagged = res.flagged || [];
+      state.resolutions = res.resolutions || state.posture.triage_resolutions || [];
+      updateKPIs();
       renderSecurity();
     } catch {}
+  }
+
+  async function resolveFindingAction(payload) {
+    try {
+      const res = await rpc('resolveFinding', payload);
+      state.posture = res.posture || state.posture;
+      state.resolutions = res.resolutions || [];
+      updateKPIs();
+      await loadSecurityMatrix();
+      if (state.selectedEventDetail && state.selectedEventDetail.finding_id === payload.finding_id) {
+        selectEvent(state.selectedEventDetail.id);
+      }
+      showToast('Cleared ' + payload.finding_id + ' (' + payload.status.replace('_', ' ') + ')');
+    } catch (err) {
+      showToast('Resolve failed: ' + err.message);
+    }
+  }
+
+  async function reopenFindingAction(findingId) {
+    try {
+      const res = await rpc('reopenFinding', { finding_id: findingId });
+      state.posture = res.posture || state.posture;
+      state.resolutions = res.resolutions || [];
+      updateKPIs();
+      await loadSecurityMatrix();
+      if (state.selectedEventDetail && state.selectedEventDetail.finding_id === findingId) {
+        selectEvent(state.selectedEventDetail.id);
+      }
+      showToast('Reopened ' + findingId + ' into Open queue');
+    } catch (err) {
+      showToast('Reopen failed: ' + err.message);
+    }
   }
 
   function eventMatchesCurrentFilter(ev) {
@@ -1930,8 +2133,16 @@
   }
 
   function applyDelta(delta) {
+    const prevResolved = Number(state.posture.resolved_count || 0);
+    const prevSec = secSev();
+    const prevSecSum = (prevSec.critical || 0) + (prevSec.high || 0) + (prevSec.warn || 0);
+    const prevRed = Number(state.posture.secrets_redacted_total || 0);
+
     if (delta.counts) state.counts = delta.counts;
-    if (delta.posture) state.posture = delta.posture;
+    if (delta.posture) {
+      state.posture = delta.posture;
+      state.resolutions = delta.posture.triage_resolutions || state.resolutions;
+    }
     if (delta.sessions) state.sessions = delta.sessions;
     if (delta.sparkline) state.sparkline = delta.sparkline;
     if (delta.total_stored !== undefined) state.totalStored = delta.total_stored;
@@ -1939,6 +2150,14 @@
     updateKPIs();
     if (delta.sparkline) drawSparkline(-1);
     if (delta.sessions) renderFleet();
+
+    const nextSec = secSev();
+    const nextSecSum = (nextSec.critical || 0) + (nextSec.high || 0) + (nextSec.warn || 0);
+    const nextResolved = Number(state.posture.resolved_count || 0);
+    const nextRed = Number(state.posture.secrets_redacted_total || 0);
+    if (state.view === 'security' && (nextResolved !== prevResolved || nextSecSum !== prevSecSum || nextRed !== prevRed)) {
+      loadSecurityMatrix();
+    }
 
     if (delta.events && delta.events.length && state.liveTail) {
       const matching = [];
@@ -2085,6 +2304,13 @@
     document.querySelectorAll('.dtab').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.secDomain = btn.dataset.domain;
+        state.secExactRisk = '';
+        loadSecurityMatrix();
+      });
+    });
+    document.querySelectorAll('.ttab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.secTriageView = btn.dataset.tview;
         state.secExactRisk = '';
         loadSecurityMatrix();
       });

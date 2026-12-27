@@ -171,6 +171,7 @@ func main() {
 		Store:           st,
 		Adapters:        mgr,
 		Radar:           radar,
+		Triage:          triageMgr,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "AgentStalker error: %v\n", err)

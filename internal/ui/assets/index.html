@@ -238,10 +238,16 @@
           <div class="panel-card">
             <div class="pane-header">
               <span>FLAGGED EVENTS TRIAGE</span>
-              <div class="domain-tabs" id="sec-domain-tabs">
-                <button class="dtab active" data-domain="security" type="button">SECURITY RISKS <span class="fcount" id="dc-sec">0</span></button>
-                <button class="dtab" data-domain="operational" type="button">OPERATIONAL <span class="fcount" id="dc-op">0</span></button>
-                <button class="dtab" data-domain="all" type="button">ALL</button>
+              <div class="triage-header-controls">
+                <div class="domain-tabs" id="sec-triage-tabs">
+                  <button class="ttab active" data-tview="open" type="button">OPEN</button>
+                  <button class="ttab" data-tview="resolved" type="button">RESOLVED <span class="fcount" id="tc-res">0</span></button>
+                </div>
+                <div class="domain-tabs" id="sec-domain-tabs">
+                  <button class="dtab active" data-domain="security" type="button">SECURITY RISKS <span class="fcount" id="dc-sec">0</span></button>
+                  <button class="dtab" data-domain="operational" type="button">OPERATIONAL <span class="fcount" id="dc-op">0</span></button>
+                  <button class="dtab" data-domain="all" type="button">ALL</button>
+                </div>
               </div>
             </div>
             <div id="flagged-table" class="scroll-pad"></div>
