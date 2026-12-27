@@ -31,6 +31,7 @@ type Manager struct {
 
 	mu            sync.Mutex
 	customCancels map[string]context.CancelFunc
+	remoteCancels map[string]context.CancelFunc
 }
 
 // NewManager constructs an adapter manager bound to store and config.
@@ -44,6 +45,7 @@ func NewManager(st *store.Store, cfg *config.Manager) *Manager {
 		ctx:           ctx,
 		cancel:        cancel,
 		customCancels: make(map[string]context.CancelFunc),
+		remoteCancels: make(map[string]context.CancelFunc),
 	}
 }
 
@@ -128,6 +130,11 @@ func (m *Manager) Start() {
 		for _, src := range m.cfg.CustomSources() {
 			if src.Enabled {
 				m.startCustom(src)
+			}
+		}
+		for _, rsrc := range m.cfg.RemoteSources() {
+			if rsrc.Enabled {
+				m.startRemote(rsrc)
 			}
 		}
 	}
@@ -228,6 +235,40 @@ func (m *Manager) startCustom(src config.CustomSource) {
 	m.mu.Unlock()
 	ad := NewGenericAdapter(src, m.Ingest, m.store.UpsertSession, m.store.SetSource)
 	go ad.Run(cctx)
+}
+
+// AddRemoteSource persists and immediately starts a pull-only Remote SSH log watcher.
+func (m *Manager) AddRemoteSource(name, agentType, host string, port int, mode, target string) (config.RemoteSource, error) {
+	src, err := m.cfg.AddRemoteSource(name, agentType, host, port, mode, target)
+	if err != nil {
+		return config.RemoteSource{}, err
+	}
+	m.startRemote(src)
+	return src, nil
+}
+
+// RemoveRemoteSource stops and removes a Remote SSH log watcher.
+func (m *Manager) RemoveRemoteSource(id string) error {
+	m.mu.Lock()
+	if cancel, ok := m.remoteCancels[id]; ok {
+		cancel()
+		delete(m.remoteCancels, id)
+	}
+	m.mu.Unlock()
+	m.store.DeleteSource(id)
+	return m.cfg.RemoveRemoteSource(id)
+}
+
+func (m *Manager) startRemote(src config.RemoteSource) {
+	rctx, rcancel := context.WithCancel(m.ctx)
+	m.mu.Lock()
+	if old, ok := m.remoteCancels[src.ID]; ok {
+		old()
+	}
+	m.remoteCancels[src.ID] = rcancel
+	m.mu.Unlock()
+	ad := NewRemoteSSHAdapter(src, m.Ingest, m.store.UpsertSession, m.store.SetSource)
+	go ad.Run(rctx)
 }
 
 // Stop shuts down all active watcher goroutines cleanly.

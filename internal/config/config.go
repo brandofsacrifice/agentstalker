@@ -28,9 +28,23 @@ type WatchRule struct {
 	Enabled  bool   `json:"enabled"`
 }
 
+// RemoteSource defines a pull-only, read-only remote log stream via the OS ssh binary.
+// No SSH private keys or passwords are ever stored inside AgentStalker.
+type RemoteSource struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	AgentType string `json:"agent_type"`
+	Host      string `json:"host"`   // user@host or ~/.ssh/config alias
+	Port      int    `json:"port,omitempty"`
+	Mode      string `json:"mode"`   // "file" | "journald" | "forced"
+	Target    string `json:"target"` // remote log path or systemd unit (ignored for "forced")
+	Enabled   bool   `json:"enabled"`
+}
+
 // Config stores persistent local preferences for AgentStalker.
 type Config struct {
 	CustomSources []CustomSource `json:"custom_sources"`
+	RemoteSources []RemoteSource `json:"remote_sources,omitempty"`
 	WatchRules    []WatchRule    `json:"watch_rules"`
 }
 
@@ -42,9 +56,74 @@ type Manager struct {
 }
 
 var (
-	devicePathRe = regexp.MustCompile(`(?i)^\\\\\.\\|^\\\\\?\\`)
-	safeIDRe     = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+	devicePathRe    = regexp.MustCompile(`(?i)^\\\\\.\\|^\\\\\?\\`)
+	safeIDRe        = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+	sshHostRe       = regexp.MustCompile(`^[a-zA-Z0-9._@:-]{1,128}$`)
+	journaldUnitRe  = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,96}$`)
+	remoteFilePathRe = regexp.MustCompile(`^[a-zA-Z0-9_./~-]{1,256}$`)
 )
+
+// ValidateSSHHost verifies host/alias syntax and prevents SSH option injection (leading '-').
+func ValidateSSHHost(raw string) (string, error) {
+	h := strings.TrimSpace(raw)
+	if h == "" {
+		return "", errors.New("SSH host is required")
+	}
+	if strings.HasPrefix(h, "-") {
+		return "", errors.New("SSH host cannot start with '-'")
+	}
+	if !sshHostRe.MatchString(h) {
+		return "", errors.New("SSH host contains unsupported characters")
+	}
+	return h, nil
+}
+
+// ValidateRemoteMode ensures mode is one of file, journald, or forced.
+func ValidateRemoteMode(raw string) (string, error) {
+	m := strings.ToLower(strings.TrimSpace(raw))
+	if m == "" {
+		m = "file"
+	}
+	switch m {
+	case "file", "journald", "forced":
+		return m, nil
+	default:
+		return "", errors.New("remote mode must be one of: file, journald, forced")
+	}
+}
+
+// ValidateRemoteTarget strictly allow-lists remote paths or systemd unit names.
+func ValidateRemoteTarget(mode, raw string) (string, error) {
+	t := strings.TrimSpace(raw)
+	switch mode {
+	case "forced":
+		return "", nil
+	case "journald":
+		if t == "" {
+			return "", errors.New("systemd unit name is required for journald mode")
+		}
+		if strings.HasPrefix(t, "-") || !journaldUnitRe.MatchString(t) {
+			return "", errors.New("invalid systemd unit name")
+		}
+		return t, nil
+	case "file":
+		if t == "" {
+			return "", errors.New("remote file path is required for file mode")
+		}
+		if strings.HasPrefix(t, "-") || !remoteFilePathRe.MatchString(t) {
+			return "", errors.New("remote path contains unsupported characters")
+		}
+		if strings.Contains(t, "..") {
+			return "", errors.New("remote path cannot contain '..'")
+		}
+		if strings.Contains(t, "~") && !strings.HasPrefix(t, "~/") {
+			return "", errors.New("'~' is only permitted as a leading '~/...' prefix")
+		}
+		return t, nil
+	default:
+		return "", errors.New("unsupported remote mode")
+	}
+}
 
 // DefaultPath returns %APPDATA%\AgentStalker\config.json (or OS user config dir equivalent).
 func DefaultPath() (string, error) {
@@ -200,6 +279,114 @@ func (m *Manager) RemoveCustomSource(id string) error {
 	m.cfg.CustomSources = append(m.cfg.CustomSources[:idx], m.cfg.CustomSources[idx+1:]...)
 	if err := m.saveLocked(); err != nil {
 		m.cfg.CustomSources = prev
+		return err
+	}
+	return nil
+}
+
+// RemoteSources returns a copy of all registered pull-only Remote SSH sources.
+func (m *Manager) RemoteSources() []RemoteSource {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]RemoteSource, len(m.cfg.RemoteSources))
+	copy(out, m.cfg.RemoteSources)
+	return out
+}
+
+// AddRemoteSource validates and persists a new pull-only Remote SSH log watcher.
+func (m *Manager) AddRemoteSource(name, agentType, rawHost string, port int, rawMode, rawTarget string) (RemoteSource, error) {
+	cleanName := strings.TrimSpace(name)
+	if cleanName == "" {
+		return RemoteSource{}, errors.New("source name is required")
+	}
+	if len(cleanName) > 64 {
+		cleanName = cleanName[:64]
+	}
+	host, err := ValidateSSHHost(rawHost)
+	if err != nil {
+		return RemoteSource{}, err
+	}
+	if port < 0 || port > 65535 {
+		return RemoteSource{}, errors.New("SSH port must be between 1 and 65535")
+	}
+	mode, err := ValidateRemoteMode(rawMode)
+	if err != nil {
+		return RemoteSource{}, err
+	}
+	target, err := ValidateRemoteTarget(mode, rawTarget)
+	if err != nil {
+		return RemoteSource{}, err
+	}
+	ag := strings.ToLower(strings.TrimSpace(agentType))
+	if ag == "" {
+		ag = "remote"
+	}
+	id := "remote-" + strings.ToLower(strings.Trim(safeIDRe.ReplaceAllString(cleanName, "-"), "-"))
+	if id == "remote-" {
+		id = "remote-ssh"
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.cfg.RemoteSources {
+		if strings.EqualFold(existing.Host, host) && existing.Mode == mode && existing.Target == target && existing.Port == port {
+			return RemoteSource{}, errors.New("a remote SSH watcher for that host and target already exists")
+		}
+	}
+	baseID := id
+	for i := 2; ; i++ {
+		dup := false
+		for _, existing := range m.cfg.RemoteSources {
+			if existing.ID == id {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			break
+		}
+		id = baseID + "-" + string(rune('0'+(i%10)))
+		if i > 10 {
+			id = baseID + "-x"
+			break
+		}
+	}
+	src := RemoteSource{
+		ID:        id,
+		Name:      cleanName,
+		AgentType: ag,
+		Host:      host,
+		Port:      port,
+		Mode:      mode,
+		Target:    target,
+		Enabled:   true,
+	}
+	m.cfg.RemoteSources = append(m.cfg.RemoteSources, src)
+	if err := m.saveLocked(); err != nil {
+		m.cfg.RemoteSources = m.cfg.RemoteSources[:len(m.cfg.RemoteSources)-1]
+		return RemoteSource{}, err
+	}
+	return src, nil
+}
+
+// RemoveRemoteSource deletes a remote SSH source by ID.
+func (m *Manager) RemoveRemoteSource(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	idx := -1
+	for i, s := range m.cfg.RemoteSources {
+		if s.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return errors.New("remote source not found")
+	}
+	prev := append([]RemoteSource(nil), m.cfg.RemoteSources...)
+	m.cfg.RemoteSources = append(m.cfg.RemoteSources[:idx], m.cfg.RemoteSources[idx+1:]...)
+	if err := m.saveLocked(); err != nil {
+		m.cfg.RemoteSources = prev
 		return err
 	}
 	return nil
