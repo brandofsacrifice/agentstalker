@@ -114,7 +114,7 @@ func New(capacity int, version string) *Store {
 	}
 }
 
-// SetSecurityMeta records runtime hardening metadata shown in the Air-Gap Seal modal.
+// SetSecurityMeta records runtime hardening metadata shown in the Security Self-Audit modal.
 func (s *Store) SetSecurityMeta(styleHash, scriptHash string, zeroWinLoader, demoMode, devTools bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1147,7 +1147,7 @@ func highestSecurityRisk(rules []model.RiskMatch) model.RiskLevel {
 }
 
 // Graph builds a deterministic blast-radius topology snapshot (zero tokens)
-// connecting the air-gapped host core, agent runtimes, top sessions/subagents,
+// connecting the local host core, agent runtimes, top sessions/subagents,
 // executed binaries, and cleartext-secret provenance hits.
 func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 	s.mu.RLock()
@@ -1169,7 +1169,7 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 
 	addNode(model.GraphNode{
 		ID:        "host:local",
-		Label:     "AIR-GAPPED HOST",
+		Label:     "LOCAL HOST",
 		Kind:      "host",
 		Events:    s.counts.Total,
 		RiskLevel: model.RiskInfo,

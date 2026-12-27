@@ -32,7 +32,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("AgentStalker v%s (pure-Go, air-gapped, zero-token, 0 listening ports)\n", version)
+		fmt.Printf("AgentStalker v%s (pure-Go, local-only, zero-token, 0 listening ports)\n", version)
 		return
 	}
 
@@ -119,7 +119,7 @@ func main() {
 		sessions := st.Sessions()
 		fmt.Println("=== AgentStalker Self-Check ===")
 		fmt.Printf("version=%s\n", version)
-		fmt.Printf("listening_ports=%d (air-gapped COM IPC only)\n", posture.ListeningPorts)
+		fmt.Printf("listening_ports=%d (COM IPC only)\n", posture.ListeningPorts)
 		fmt.Printf("csp_style_hash=%s\n", styleHash)
 		fmt.Printf("csp_script_hash=%s\n", scriptHash)
 		fmt.Printf("sessions_discovered=%d\n", len(sessions))

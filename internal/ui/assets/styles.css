@@ -859,7 +859,7 @@ html, body {
 }
 .inbox-zero-title { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--emerald); letter-spacing: 0.04em; }
 
-/* v0.11.0 2050 HUD Innovations */
+/* HUD Innovations */
 .posture-badge {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 9px; border-radius: 999px; cursor: pointer;

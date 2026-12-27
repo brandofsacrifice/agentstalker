@@ -114,7 +114,7 @@ type minMaxInfo struct {
 	ptMaxTrackSize point
 }
 
-// HostOptions configures the air-gapped native WebView2 window.
+// HostOptions configures the local-only native WebView2 window.
 type HostOptions struct {
 	Title           string
 	DevToolsEnabled bool
@@ -239,7 +239,7 @@ func Run(opts HostOptions) error {
 	chromium := edge.NewChromium()
 	chromium.DataPath = dataPath
 	chromium.Debug = opts.DevToolsEnabled
-	// Disable unneeded browser background features & network predictors for maximum air-gap hygiene.
+	// Disable unneeded browser background features & network predictors for offline UI hygiene.
 	chromium.AdditionalBrowserArgs = []string{
 		"--disable-features=msWebOOUI,msPdfOOUI,Translate,MediaRouter",
 		"--disable-background-networking",
@@ -276,7 +276,7 @@ func Run(opts HostOptions) error {
 			return
 		}
 		if env := chromium.Environment(); env != nil {
-			if resp, rErr := env.CreateWebResourceResponse([]byte("Blocked by AgentStalker Air-Gap Policy"), 403, "Forbidden", "Content-Type: text/plain"); rErr == nil {
+			if resp, rErr := env.CreateWebResourceResponse([]byte("Blocked by AgentStalker Offline UI Policy"), 403, "Forbidden", "Content-Type: text/plain"); rErr == nil {
 				defer resp.Release()
 				_ = args.PutResponse(resp)
 			}

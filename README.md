@@ -1,16 +1,16 @@
 # AgentStalker
 
-**Zero-token, air-gapped, pure-Go surveillance HUD for your local AI agents.**
+**Zero-token, pure-Go surveillance HUD for your local and remote AI agents.**
 
-Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, and custom agents — in a single native desktop window with **0 open TCP/UDP ports**, **0 LLM tokens spent**, and **no Electron / Node / Python bloat**.
+Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, **Remote SSH (Hermes, systemd, VPS agents)**, and custom agents — in a single native desktop window with **0 open TCP/UDP ports**, **0 LLM tokens spent**, and **no Electron / Node / Python bloat**.
 
-> *"I care about security, but reading raw agent logs all day is counterproductive."* — Meet **AgentStalker**.
+> **Centralized way to monitor all your agents and mitigate risk effectively and safely.**
 
 ---
 
-## Inside AgentStalker (2050 HUD Preview)
+## UI Preview
 
-*All screenshots below are rendered using 100% synthetic mock telemetry (`nebula-api`, `quantum-mesh`, `sentinel-core`, `edge-proxy`).*
+*Screenshots captured using mock data.*
 
 | Live Feed · Flight Recorder · Pure-DOM Diff | Neural Constellation · Radar Sweep |
 | :---: | :---: |
@@ -20,20 +20,21 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 
 ---
 
-## Why AgentStalker Is More Secure Than Commercial Desktop Dashboards
+## Security Architecture
 
-| Security Control | Typical Electron / Localhost Dashboard | **AgentStalker** |
-| :--- | :--- | :--- |
-| **Network Surface** | Opens `127.0.0.1:PORT` HTTP/WebSocket server (vulnerable to CSRF, DNS rebinding, local probing) | **0 listening TCP/UDP ports** — UI loads from embedded memory via WebView2 `NavigateToString` |
-| **IPC Channel** | HTTP JSON API / unauthenticated local sockets | **In-process native WebView2 COM WebMessage** |
-| **Outbound Requests** | CDNs, Google Fonts, telemetry, auto-updaters | **Hard-blocked at WebView2 layer (`403 Forbidden`)** + `connect-src 'none'` |
-| **Content Security Policy** | Missing or `'unsafe-inline'` | **Runtime SHA-256 CSP hashes** computed over exact embedded CSS & JS |
-| **XSS Protection** | Markdown / HTML renderers over untrusted agent output | **Zero `innerHTML` anywhere** — pure DOM `createElement()` + `.textContent` |
-| **Secret Handling** | Displays raw tokens in logs & crash dumps | **Mandatory in-memory redaction** before ring buffer, IPC, or disk export (`[REDACTED:<TYPE>]`) |
-| **Binary Loading** | Reflective in-memory DLL loaders (`go-winloader`) that trip AV | **Pure-Go (`CGO_ENABLED=0`) native loader** directly using Microsoft's signed WebView2 Runtime |
-| **LLM Cost** | "AI log summarizer" burning tokens | **0 tokens** — 100% deterministic Go rules & regex engine |
-| **Process Enumeration** | Spawns `powershell.exe` / `wmic` / `cmd.exe` | **Native Win32 `CreateToolhelp32Snapshot`** (zero shell spawning) |
-| **File Access** | Read/write or broad watchers | **Strictly read-only** (`os.O_RDONLY`, SQLite `mode=ro&query_only=ON`) |
+| Control | Implementation |
+| :--- | :--- |
+| **Network Surface** | **0 listening TCP/UDP ports** — UI loads from embedded memory via WebView2 `NavigateToString` |
+| **IPC Channel** | **In-process native WebView2 COM WebMessage** (no localhost HTTP/WebSocket server) |
+| **Offline UI** | **Outbound requests blocked (`403 Forbidden`)** + `connect-src 'none'` inside WebView2 |
+| **Content Security Policy** | **Runtime SHA-256 CSP hashes** computed over exact embedded CSS & JS bytes |
+| **XSS Protection** | **Zero `innerHTML` anywhere** — pure DOM `createElement()` + `.textContent` |
+| **Secret Handling** | **Mandatory in-memory redaction** before ring buffer, IPC, or disk export (`[REDACTED:<TYPE>]`) |
+| **Binary Loading** | **Pure-Go (`CGO_ENABLED=0`) native loader** calling Microsoft's signed WebView2 Runtime directly |
+| **LLM Cost** | **0 tokens** — 100% deterministic Go rules & regex engine |
+| **Process Enumeration** | **Native Win32 `CreateToolhelp32Snapshot`** (zero shell spawning) |
+| **File Access** | **Strictly read-only** (`os.O_RDONLY`, SQLite `mode=ro&query_only=ON`) |
+| **Remote VPS Feeds** | **Pull-only OS `ssh.exe`** (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`, 0 keys stored) |
 
 ---
 
@@ -75,9 +76,9 @@ go run ./cmd/agentstalker --self-check
 
 ---
 
-## What Makes It Feel Like 2030
+## Key Features
 
-- **Live Neural Constellation (`2`):** Interactive 60fps HiDPI blast-radius graph connecting the Air-Gapped Host Core, agent runtimes, sessions/subagents, executed binaries, and cleartext-leak nodes with a rotating radar sweep cone, critical/secret sonar pulse rings, animated data-packet pulses, drag/zoom, blast-radius hover highlighting, and `RISK PATHS ONLY` isolation.
+- **Live Neural Constellation (`2`):** Interactive 60fps HiDPI blast-radius graph connecting the Local Host core, agent runtimes, sessions/subagents, executed binaries, and cleartext-leak nodes with a rotating radar sweep cone, critical/secret sonar pulse rings, animated data-packet pulses, drag/zoom, blast-radius hover highlighting, and `RISK PATHS ONLY` isolation.
 - **Behavioral DNA, Trust Scores & Flight Recorder Replay (`▶ REPLAY`):** Zero-token Trust Score SVG rings, Read/Write/Exec/Think/Net DNA bars, prompt cache efficiency %, failure-loop detection, and an interactive Time-Travel Scrubber with `1x` / `2x` / `4x` automated step-by-step **Flight Recorder** replay.
 - **Live Threat Posture HUD:** Persistent top-bar DEFCON badge (`NOMINAL` / `ELEVATED` / `THREAT ACTIVE`) synced live with your open SOC triage queue — click to jump straight into `4 SECURITY MATRIX`.
 - **Mind & Hands Causal Split View:** Toggle `MIND & HANDS` inside Live Feed to pair every `THINKING` trace (intent) side-by-side with the exact `ACTION` / `EXEC` tool calls (execution) on the same turn.

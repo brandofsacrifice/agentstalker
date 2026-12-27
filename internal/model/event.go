@@ -299,7 +299,7 @@ type DeltaBatch struct {
 	TotalStored int             `json:"total_stored"`
 }
 
-// GraphNode represents a node in the 2030 Live Neural Constellation map.
+// GraphNode represents a node in the Live Neural Constellation map.
 type GraphNode struct {
 	ID         string    `json:"id"`
 	Label      string    `json:"label"`

@@ -293,7 +293,7 @@
     $('rc-high').textContent = fmtNum(allSev.high || 0);
     $('rc-warn').textContent = fmtNum(allSev.warn || 0);
 
-    // 2050 DEFCON Threat Posture Badge
+    // Live Threat Posture Badge
     const postureBtn = $('btn-posture');
     const postureLbl = $('posture-label');
     if (postureBtn && postureLbl) {
@@ -804,7 +804,7 @@
     }
   }
 
-  // ---- View 2: 2030 Interactive Neural Constellation (60fps HiDPI Canvas) ----
+  // ---- View 2: Interactive Neural Constellation (60fps HiDPI Canvas) ----
   let neuralRAF = null;
   let neuralPositions = new Map();
   let neuralDragging = false;
@@ -944,7 +944,7 @@
       }
     });
 
-    // 2050 rotating translucent radar sweep cone around Host Core
+    // Rotating translucent radar sweep cone around Host Core
     const sweepAng = t * 0.45;
     ctx.save();
     ctx.translate(cx, cy);
@@ -2048,7 +2048,7 @@
     document.querySelectorAll('.rpill').forEach((b) => b.classList.toggle('active', b.dataset.risk === state.activeExactRisk));
   }
 
-  // ---- Session DNA & Time-Travel Scrubber (2030 Innovation #2) ----
+  // ---- Session DNA & Time-Travel Scrubber ----
   async function loadSessionDNA(sessionID) {
     stopReplay();
     const bar = $('dna-bar');
@@ -2123,7 +2123,7 @@
     meta.appendChild(strip);
     bar.appendChild(meta);
 
-    // Interactive Time-Travel Scrubber + 2050 Flight Recorder Replay
+    // Interactive Time-Travel Scrubber + Flight Recorder Replay
     const scrubWrap = el('div', 'scrubber-wrap');
     const replayRow = el('div', 'replay-controls');
     const replayBtn = el('button', 'replay-btn', '▶ REPLAY');

@@ -140,7 +140,7 @@ func SeedDemo(m *Manager) {
 			Workspace:    "AgentStalker",
 			StepIndex:    7,
 			Kind:         model.KindThinking,
-			Title:        "Thinking: Computing SHA-256 CSP hashes for air-gapped WebView2 HUD",
+			Title:        "Thinking: Computing SHA-256 CSP hashes for zero-port WebView2 HUD",
 			Body:         "Instead of spinning up a localhost HTTP server on 127.0.0.1 that any local process could probe or CSRF, we embed assets directly in Go memory, compute SHA-256 CSP hashes at startup, and communicate exclusively via WebView2 native COM IPC. Zero open ports. Zero tokens.",
 			Model:        "Gemini Neon (High)",
 			InputTokens:  18420,
@@ -179,7 +179,7 @@ func SeedDemo(m *Manager) {
 			Workspace:    "AgentStalker",
 			StepIndex:    10,
 			Kind:         model.KindResponse,
-			Title:        "Air-gap verified: 0 listening ports, strict CSP active, 2 fake tokens shielded",
+			Title:        "Security checks verified: 0 listening ports, strict CSP active, 2 fake tokens shielded",
 			Body:         "All local adapters running strictly read-only. Zero outbound traffic permitted.",
 		},
 	}
