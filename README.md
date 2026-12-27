@@ -1,9 +1,6 @@
 # AgentStalker
 
-![License: MIT]
-![Go 1.27+]
-![Platform: Windows]
-![Ports: 0 Listening]
+**Windows 10/11** · **Go 1.27+** · **0 Listening Ports** · **0 LLM Tokens** · [MIT License](LICENSE)
 
 **A Windows 10/11 native desktop app to monitor your local and remote AI agents in one window — zero listening ports, zero LLM tokens, and no Electron / Node / Python bloat.**
 
