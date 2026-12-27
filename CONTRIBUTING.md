@@ -5,7 +5,7 @@ Thank you for helping improve **AgentStalker**.
 ## Development Setup
 
 Requirements:
-- **Go 1.22+** (Windows 10/11 with Edge WebView2 Runtime for GUI launches)
+- **Go 1.27+** (Windows 10/11 with Edge WebView2 Runtime for GUI launches)
 - `CGO_ENABLED=0` (pure Go only — no C toolchains, Node, Electron, or Python runtime dependencies)
 
 ```powershell
@@ -20,8 +20,6 @@ go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o dist/agentstalker
 # Launch with mock data
 .\dist\agentstalker.exe --demo
 ```
-
-> **Note on Windows 11 Smart App Control:** Freshly compiled unsigned `.exe` and `%TEMP%\*.test.exe` binaries may be blocked locally. See [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md). GitHub Actions (`windows-latest`) runs the full test suite automatically on every push and pull request.
 
 ## Mandatory Security Invariants
 

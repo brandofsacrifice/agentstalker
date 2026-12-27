@@ -24,7 +24,7 @@ All notable changes to **AgentStalker** are documented in this file.
 - Added line-accurate 1-based source provenance (`ReadNumberedLinesFrom` with `ReadSlice('\n')`).
 - Added persistent SOC Triage Ledger (`triage.json`, `open_findings.json`, deterministic `AS-XXXXXXXX` IDs, live reload detection) and headless CLI triage flags.
 - Added **SOC Triage Inbox** UI (`OPEN` / `RESOLVED`, **Inbox Zero** banner, `✓ RESOLVE` / `FALSE POSITIVE` / `ACCEPT RISK` / `REOPEN` / `HAND OFF TO AGENT`).
-- Added bundled companion skill `.agents/skills/agentstalker-triage` (`triage_helper.py`) and `docs/CODE_SIGNING.md` + `.github/workflows/release.yml`.
+- Added bundled companion skill `.agents/skills/agentstalker-triage` (`triage_helper.py`) and `.github/workflows/release.yml`.
 
 ## v0.9.0
 - Added humanized intent cards (`READ`/`EDIT`/`WRITE`/`FIND`), shell binary cards with `COPY CMD`, pure-DOM inline `edit_file` diff viewer, relative timestamps, and `J`/`K`/`Space`/`/` keyboard navigation.

@@ -20,7 +20,7 @@ const version = "0.13.0"
 
 func main() {
 	devMode := flag.Bool("dev", false, "Enable WebView2 DevTools for local UI debugging")
-	demoMode := flag.Bool("demo", false, "Populate synthetic showcase events (great for screenshots/testing)")
+	demoMode := flag.Bool("demo", false, "Populate mock demo events (no local agents required)")
 	selfCheck := flag.Bool("self-check", false, "Run read-only local discovery + process radar headlessly and print summary")
 	triageList := flag.Bool("triage-list", false, "Scan local logs read-only, refresh open_findings.json, and print redacted JSON")
 	triageResolve := flag.String("triage-resolve", "", "Persist a resolution for the given finding ID (e.g. AS-1234ABCD)")

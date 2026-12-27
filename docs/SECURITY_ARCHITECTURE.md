@@ -53,7 +53,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   - Ring buffer is strictly bounded at `50,000` events.
   - Antigravity's SQLite DB is opened strictly read-only (`?mode=ro&_pragma=busy_timeout(1500)&_pragma=query_only(ON)`).
 
-### 8. Scoped Zero-Trust Process Termination Gate (`v0.8.0`)
+### 8. Scoped Zero-Trust Process Termination Gate
 - **Threat:** Allowing a monitoring UI to terminate processes can erode user trust or become dangerous if compromised or requiring Administrator rights.
 - **Mitigation (5-Layer Gate, Zero Admin / Zero UAC / Zero Shell):**
   1. **Session-Only Arming:** Starts **`LOCKED (read-only)`** on every launch; never persisted to disk.
@@ -62,7 +62,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   4. **TOCTOU Image Verification:** Opens with unprivileged same-user rights (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`), re-queries `QueryFullProcessImageName`, and confirms the live executable basename matches before calling `TerminateProcess`.
   5. **Immutable Audit Trail:** Every arm/lock toggle, termination, and refusal is logged as a `SYSTEM` event inside the Live Feed timeline.
 
-### 9. Pull-Only Remote SSH Watchers (`v0.12.0`)
+### 9. Pull-Only Remote SSH Watchers
 - **Threat:** Remote VPS monitoring via inbound webhooks/HTTP listeners exposes new attack surface, and naive `ssh` wrappers risk option injection, shell injection, MITM host-key acceptance, or credential storage.
 - **Mitigation:**
   - Zero listening ports; strictly outbound pull-only via the OS `ssh` binary invoked directly (`exec.CommandContext`, no local shell, hidden console window on Windows).
@@ -71,7 +71,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   - Supports `forced` mode so users can pin a dedicated server-side `authorized_keys` key with `restrict,command="..."` for zero shell access.
   - Every remote line is capped at `512 KB` and passes through the exact same `security.Redact()` + `security.EvaluateRules()` pipeline as local transcripts.
 
-### 10. Persistent SOC Triage Ledger & Skill Bridge (`v0.10.0`+)
+### 10. Persistent SOC Triage Ledger & Skill Bridge
 - **Threat:** Leaving historical alerts unresolved hides new issues, while an agent-assisted triage workflow must never leak raw secrets into chat or silently rewrite user logs.
 - **Mitigation:**
   - `open_findings.json` and `triage.json` are written atomically with `0600` permissions inside the user's config directory (`%APPDATA%\AgentStalker\`) and contain **zero raw secret values**.

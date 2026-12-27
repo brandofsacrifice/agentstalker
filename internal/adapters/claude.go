@@ -16,7 +16,6 @@ import (
 )
 
 // ClaudeAdapter auto-detects and tails %USERPROFILE%\.claude\projects\**\*.jsonl.
-// Built primarily for open-source users running Claude Code alongside other agents.
 type ClaudeAdapter struct {
 	rootDir  string
 	projDir  string

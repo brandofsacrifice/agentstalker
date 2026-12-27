@@ -135,7 +135,7 @@ func TestTriageFilteringAndOpenFindingsSnapshot(t *testing.T) {
 	if err := tm.Resolve(model.TriageResolution{
 		FindingID:  ev.FindingID,
 		Status:     triage.StatusAcceptedRisk,
-		Note:       "Reviewed YOLO command",
+		Note:       "Reviewed local command",
 		ResolvedBy: "user",
 	}); err != nil {
 		t.Fatal(err)

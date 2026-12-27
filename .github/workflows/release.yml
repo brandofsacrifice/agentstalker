@@ -16,7 +16,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version-file: go.mod
 
       - name: Verify pure-Go build & tests
         env:
@@ -33,33 +33,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/agentstalker.exe ./cmd/agentstalker
-
-      # Sanctioned Authenticode Code Signing (see docs/CODE_SIGNING.md)
-      # Uncomment one block once SignPath Foundation or Microsoft Artifact Signing is configured:
-      #
-      # - name: Sign with Microsoft Artifact Signing (Azure Trusted Signing)
-      #   uses: azure/trusted-signing-action@v0
-      #   with:
-      #     azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-      #     azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-      #     azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-      #     endpoint: https://eus.codesigning.azure.net/
-      #     code-signing-account-name: ${{ secrets.SIGNING_ACCOUNT }}
-      #     certificate-profile-name: ${{ secrets.SIGNING_PROFILE }}
-      #     files-folder: dist
-      #     files-folder-filter: agentstalker.exe
-      #     file-digest: SHA256
-      #     timestamp-rfc3161: http://timestamp.acs.microsoft.com
-      #     timestamp-digest: SHA256
-      #
-      # - name: Sign with SignPath Foundation (Free for public OSS)
-      #   uses: signpath/github-action-submit-signing-request@v1
-      #   with:
-      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-      #     organization-id: ${{ vars.SIGNPATH_ORG_ID }}
-      #     project-slug: agentstalker
-      #     signing-policy-slug: release-signing
-      #     github-artifact-id: ...
 
       - name: Generate SHA-256 checksums
         run: |

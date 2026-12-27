@@ -89,7 +89,7 @@ func (m *Manager) Ingest(ev model.Event) {
 	ev.RedactedCount = redTotal
 	ev.RedactedFixture = sawFixture && redTotal == 0
 
-	// Self-review precision: test/demo file write actions contain fake secret fixtures by design.
+	// Test/demo file write actions contain fake secret fixtures by design.
 	// Still keep text masked in UI, but classify them as synthetic instead of real leaks.
 	if ev.RedactedCount > 0 && isTestFixtureWrite(ev) {
 		ev.RedactedFixture = true
