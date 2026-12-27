@@ -71,11 +71,16 @@ go run ./cmd/agentstalker --self-check
 - **Mind & Hands Causal Split View:** Toggle `MIND & HANDS` inside Live Feed to pair every `THINKING` trace (intent) side-by-side with the exact `ACTION` / `EXEC` tool calls (execution) on the same turn.
 - **Context-Aware Zero-FP Rules + Custom Watchdogs:** Separates real security findings from operational daemon retries, suppresses regex/doc/test-fixture false positives, flags loopback RPCs accurately, and lets you add custom local regex watchdog triggers (`WATCH-XXX`).
 - **Crystal-Clear Secret Shield Provenance:** Distinguishes `0 CLEAN` armed detectors from actual cleartext patterns found in source logs (masked in UI, linked to source log path, zero raw values ever stored).
+- **Per-Agent Live Resource Monitor + 5-Layer Kill Gate (`3 RADAR`):** Real Win32 CPU %, RAM, Peak RAM, threads, full exe paths, and 60s dual-trace sparklines grouped per agent family (`Antigravity`, `GrokBot`, `Codex`, etc.), plus an optional session-only **Arm → Confirm → Audit Trail** kill gate (zero Admin, zero UAC, strictly scoped to tracked user-owned agent processes).
+- **Humanized Intent Cards & Pure-DOM Diff Inspector:** `READ`/`EDIT`/`WRITE`/`FIND` semantic badges, bold `$_` shell binary cards with one-click `COPY CMD`, relative timestamps, `J`/`K`/`Space`/`/` power navigation, and color-coded inline diffs for every `edit_file` action (zero `innerHTML`).
 - **100% Clickable KPIs & Branded Native `.exe` Icon:** Every top-bar counter opens a live drill-down modal (Fleet Directory, Observed Token Burn, Security Matrix, Secret Provenance, Security Self-Audit). Pure-Go procedural multi-resolution Cyber-Radar Eye icon embedded right inside `agentstalker.exe`.
 
 ## Keyboard Shortcuts
 
 - `1` / `2` / `3` / `4` / `5` — Switch between **Live Feed**, **Neural Map**, **Radar**, **Security Matrix**, and **Sources**
+- `J` / `K` (or `↓` / `↑`) — Step through Live Feed events & update Inspector
+- `Space` — Toggle quick-peek expand on selected event
+- `/` — Focus search/regex filter
 - `Ctrl+K` — Open the **Command Palette**
 - `Esc` — Close active modal
 

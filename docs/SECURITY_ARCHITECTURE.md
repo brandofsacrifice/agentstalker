@@ -52,3 +52,12 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   - `security.ReadLinesFrom` enforces `MaxLineBytes = 512 KB` and `MaxBodyBytes = 32 KB`.
   - Ring buffer is strictly bounded at `50,000` events.
   - Antigravity's SQLite DB is opened strictly read-only (`?mode=ro&_pragma=busy_timeout(1500)&_pragma=query_only(ON)`).
+
+### 8. Scoped Zero-Trust Process Termination Gate (`v0.8.0`)
+- **Threat:** Allowing a monitoring UI to terminate processes can erode user trust or become dangerous if compromised or requiring Administrator rights.
+- **Mitigation (5-Layer Gate, Zero Admin / Zero UAC / Zero Shell):**
+  1. **Session-Only Arming:** Starts **`LOCKED (read-only)`** on every launch; never persisted to disk.
+  2. **Self-Protection:** Hard-refuses `PID 0`, AgentStalker itself, and its own WebView2 children.
+  3. **Strict Tracked Allow-List:** Only PIDs present in the live tracked agent/descendant snapshot are eligible (blocks OS processes like `explorer.exe`, `svchost.exe`).
+  4. **TOCTOU Image Verification:** Opens with unprivileged same-user rights (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`), re-queries `QueryFullProcessImageName`, and confirms the live executable basename matches before calling `TerminateProcess`.
+  5. **Immutable Audit Trail:** Every arm/lock toggle, termination, and refusal is logged as a `SYSTEM` event inside the Live Feed timeline.

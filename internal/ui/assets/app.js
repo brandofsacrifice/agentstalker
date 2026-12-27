@@ -84,6 +84,76 @@
     return d.toTimeString().slice(0, 8);
   }
 
+  function fmtRelTime(iso) {
+    if (!iso) return '--';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return fmtTime(iso);
+    const sec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (sec < 10) return 'now';
+    if (sec < 60) return sec + 's ago';
+    const m = Math.floor(sec / 60);
+    if (m < 60) return m + 'm ago';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + 'h ago';
+    return Math.floor(h / 24) + 'd ago';
+  }
+
+  function buildIntentTitleNode(ev) {
+    const wrap = el('div', 'ev-title');
+    if (ev.kind === 'EXEC' && ev.command) {
+      const firstTok = ev.command.trim().split(/\s+/)[0] || 'cmd';
+      const bin = firstTok.replace(/^.*[\\/]/, '').replace(/^["']|["']$/g, '');
+      wrap.appendChild(el('span', 'intent-verb shell', '$_'));
+      wrap.appendChild(el('span', 'intent-bin', bin + ' '));
+      wrap.appendChild(document.createTextNode(ev.title || ev.command));
+      return wrap;
+    }
+    if (ev.kind === 'ACTION' && ev.tool_name) {
+      const tl = ev.tool_name.toLowerCase();
+      if (tl.includes('read') || tl.includes('view')) {
+        wrap.appendChild(el('span', 'intent-verb', 'READ'));
+      } else if (tl.includes('edit') || tl.includes('replace')) {
+        wrap.appendChild(el('span', 'intent-verb write', 'EDIT'));
+      } else if (tl.includes('write')) {
+        wrap.appendChild(el('span', 'intent-verb write', 'WRITE'));
+      } else if (tl.includes('search') || tl.includes('grep')) {
+        wrap.appendChild(el('span', 'intent-verb', 'FIND'));
+      }
+      const clean = (ev.title || '').replace(new RegExp('^' + ev.tool_name + '\\s*'), '');
+      wrap.appendChild(document.createTextNode(clean || ev.title || ev.tool_name));
+      return wrap;
+    }
+    wrap.textContent = ev.title || '(empty event)';
+    return wrap;
+  }
+
+  function renderDiffCardsFromArgs(argsJSON) {
+    if (!argsJSON) return null;
+    let obj;
+    try { obj = JSON.parse(argsJSON); } catch { return null; }
+    const hunks = [];
+    if (typeof obj.Target === 'string' && typeof obj.Replacement === 'string') {
+      hunks.push({ target: obj.Target, replacement: obj.Replacement });
+    } else if (Array.isArray(obj.Edits)) {
+      for (const ed of obj.Edits.slice(0, 6)) {
+        if (ed && typeof ed.Target === 'string' && typeof ed.Replacement === 'string') {
+          hunks.push({ target: ed.Target, replacement: ed.Replacement });
+        }
+      }
+    }
+    if (!hunks.length) return null;
+
+    const card = el('div', 'diff-card');
+    card.appendChild(el('div', 'diff-head', 'CODE DIFF · ' + hunks.length + ' HUNK(S)' + (obj.Path ? ' · ' + obj.Path.replace(/^.*[\\/]/, '') : '')));
+    for (const h of hunks) {
+      const delLines = h.target.split('\n').slice(0, 20);
+      const addLines = h.replacement.split('\n').slice(0, 20);
+      for (const l of delLines) card.appendChild(el('div', 'diff-line diff-del', '- ' + l));
+      for (const l of addLines) card.appendChild(el('div', 'diff-line diff-add', '+ ' + l));
+    }
+    return card;
+  }
+
   function fmtNum(n) {
     n = Number(n || 0);
     if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
@@ -359,14 +429,17 @@
       });
       row.appendChild(expBtn);
 
-      row.appendChild(el('span', 'ev-time', fmtTime(ev.timestamp)));
+      const tEl = el('span', 'ev-time', fmtRelTime(ev.timestamp));
+      tEl.title = fmtTime(ev.timestamp) + ' · ' + (ev.timestamp || '');
+      row.appendChild(tEl);
       row.appendChild(el('span', 'ev-kind-chip chip-' + ev.kind, ev.kind));
 
       const main = el('div', 'ev-main');
-      main.appendChild(el('div', 'ev-title', ev.title || '(empty event)'));
+      main.appendChild(buildIntentTitleNode(ev));
       const metaParts = [ev.agent_type, ev.session_title || ev.session_id];
       if (ev.tool_name) metaParts.push(ev.tool_name);
       if (ev.workspace) metaParts.push(ev.workspace);
+      if (ev.kind === 'THINKING' && ev.body) metaParts.push('~' + Math.max(1, ev.body.split(/\s+/).length) + 'w');
       main.appendChild(el('div', 'ev-meta', metaParts.filter(Boolean).join(' · ')));
       row.appendChild(main);
 
@@ -573,8 +646,21 @@
       }
 
       if (ev.command) {
-        host.appendChild(el('div', 'kv-key', 'COMMAND LINE'));
-        host.appendChild(el('pre', 'code-block', ev.command));
+        const tc = el('div', 'term-card');
+        const th = el('div', 'term-head');
+        const bin = (ev.command.trim().split(/\s+/)[0] || 'cmd').replace(/^.*[\\/]/, '');
+        th.appendChild(el('span', '', '$ ' + bin));
+        const cp = el('button', 'mini-btn', 'COPY CMD');
+        cp.type = 'button';
+        cp.addEventListener('click', () => copyString(ev.command, 'command'));
+        th.appendChild(cp);
+        tc.appendChild(th);
+        tc.appendChild(el('div', 'term-body', ev.command));
+        host.appendChild(tc);
+      }
+      const diffNode = ev.tool_name && ev.tool_name.toLowerCase().includes('edit') ? renderDiffCardsFromArgs(ev.args_json) : null;
+      if (diffNode) {
+        host.appendChild(diffNode);
       }
       if (ev.body && ev.kind === 'THINKING') {
         host.appendChild(el('div', 'kv-key', 'THINKING TRACE PREVIEW'));
@@ -2169,6 +2255,30 @@
       if (e.key === '3') switchView('radar');
       if (e.key === '4') switchView('security');
       if (e.key === '5') switchView('sources');
+      if (e.key === '/') {
+        e.preventDefault();
+        switchView('feed');
+        $('search-input').focus();
+        return;
+      }
+      if (state.view === 'feed' && state.events.length) {
+        if (e.key === 'j' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const idx = state.events.findIndex((x) => x.id === state.selectedEventId);
+          const next = state.events[Math.min(state.events.length - 1, idx + 1)];
+          if (next) selectEvent(next.id);
+        } else if (e.key === 'k' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const idx = state.events.findIndex((x) => x.id === state.selectedEventId);
+          const next = state.events[Math.max(0, (idx < 0 ? 0 : idx - 1))];
+          if (next) selectEvent(next.id);
+        } else if (e.key === ' ' && state.selectedEventId) {
+          e.preventDefault();
+          if (state.expandedEventIds.has(state.selectedEventId)) state.expandedEventIds.delete(state.selectedEventId);
+          else state.expandedEventIds.add(state.selectedEventId);
+          renderStream();
+        }
+      }
     });
 
     // Wire Neural Constellation canvas interactions
@@ -2248,8 +2358,10 @@
       rpc('getProcesses', {}).then((res) => {
         state.processes = res.processes || [];
         state.agentResources = res.agent_resources || [];
+        state.processControlsArmed = !!res.process_controls_armed;
         state.commands = res.commands || [];
         updateRadarNavBadge();
+        syncArmButton();
         if (state.view === 'radar') renderRadar();
       }).catch(() => {});
     }, 2200);
