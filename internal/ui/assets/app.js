@@ -44,6 +44,13 @@
     flagged: [],
     paletteItems: [],
     fleetSearch: '',
+    graph: { nodes: [], edges: [] },
+    neuralRiskOnly: false,
+    neuralSelectedId: '',
+    neuralHoverId: '',
+    neuralZoom: 1,
+    neuralPanX: 0,
+    neuralPanY: 0,
   };
 
   let rpcSeq = 1;
@@ -544,7 +551,330 @@
     }
   }
 
-  // ---- View 2: Executables & Radar (Click to Expand / Filter) ----
+  // ---- View 2: 2030 Interactive Neural Constellation (60fps HiDPI Canvas) ----
+  let neuralRAF = null;
+  let neuralPositions = new Map();
+  let neuralDragging = false;
+  let neuralDragMoved = false;
+  let neuralDragStart = { x: 0, y: 0, px: 0, py: 0 };
+
+  function computeNeuralLayout(w, h) {
+    const pos = new Map();
+    const cx = w / 2;
+    const cy = h / 2;
+    const minDim = Math.min(w, h);
+    const nodes = state.graph.nodes || [];
+    const runtimes = nodes.filter((n) => n.kind === 'runtime');
+    const sessions = nodes.filter((n) => n.kind === 'session');
+    const assets = nodes.filter((n) => n.kind === 'asset' || n.kind === 'secret');
+
+    pos.set('host:local', { x: cx, y: cy, r: 22 });
+
+    const rtR = minDim * 0.21;
+    runtimes.forEach((rt, i) => {
+      const ang = (i / Math.max(1, runtimes.length)) * Math.PI * 2 - Math.PI / 2;
+      pos.set(rt.id, { x: cx + Math.cos(ang) * rtR, y: cy + Math.sin(ang) * rtR, r: 14 });
+    });
+
+    const sessR = minDim * 0.37;
+    sessions.forEach((s, i) => {
+      const ang = (i / Math.max(1, sessions.length)) * Math.PI * 2 - Math.PI / 2 + 0.15;
+      const rad = s.parent_id ? sessR + 28 : sessR;
+      const size = s.risk_level === 'critical' ? 12 : s.risk_level === 'high' ? 10 : 8;
+      pos.set(s.id, { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, r: size });
+    });
+
+    const assetR = minDim * 0.455;
+    assets.forEach((a, i) => {
+      const ang = (i / Math.max(1, assets.length)) * Math.PI * 2 + 0.4;
+      pos.set(a.id, { x: cx + Math.cos(ang) * assetR, y: cy + Math.sin(ang) * assetR, r: a.kind === 'secret' ? 13 : 7 });
+    });
+    neuralPositions = pos;
+  }
+
+  function edgeColor(kind, alpha) {
+    if (kind === 'risk') return 'rgba(244,63,94,' + alpha + ')';
+    if (kind === 'secret') return 'rgba(251,191,36,' + alpha + ')';
+    if (kind === 'thinking') return 'rgba(167,139,250,' + alpha + ')';
+    if (kind === 'parent') return 'rgba(52,211,153,' + alpha + ')';
+    return 'rgba(34,211,238,' + alpha + ')';
+  }
+
+  function nodeColor(n) {
+    if (n.kind === 'host') return '#34d399';
+    if (n.kind === 'secret' || n.has_secrets) return '#fbbf24';
+    if (n.risk_level === 'critical') return '#f43f5e';
+    if (n.risk_level === 'high') return '#fb7185';
+    if (n.kind === 'runtime') return '#22d3ee';
+    if (n.kind === 'asset') return '#a78bfa';
+    return n.active ? '#38bdf8' : '#64748b';
+  }
+
+  function drawNeuralFrame(nowMs) {
+    if (state.view !== 'neural') {
+      neuralRAF = null;
+      return;
+    }
+    const canvas = $('constellation-canvas');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(300, Math.floor(rect.width));
+    const h = Math.max(240, Math.floor(rect.height));
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      computeNeuralLayout(w, h);
+    } else if (!neuralPositions.size && state.graph.nodes.length) {
+      computeNeuralLayout(w, h);
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(w / 2 + state.neuralPanX, h / 2 + state.neuralPanY);
+    ctx.scale(state.neuralZoom, state.neuralZoom);
+    ctx.translate(-w / 2, -h / 2);
+
+    const t = nowMs * 0.001;
+    const cx = w / 2;
+    const cy = h / 2;
+    const minDim = Math.min(w, h);
+
+    // Subtle concentric orbital radar rings
+    [0.21, 0.37, 0.455].forEach((f, idx) => {
+      ctx.beginPath();
+      ctx.strokeStyle = idx === 0 ? 'rgba(34,211,238,0.12)' : 'rgba(148,163,184,0.08)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash(idx === 1 ? [4, 6] : []);
+      ctx.arc(cx, cy, minDim * f, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    const focusId = state.neuralHoverId || state.neuralSelectedId;
+    const visibleEdges = (state.graph.edges || []).filter((e) => !state.neuralRiskOnly || e.kind === 'risk' || e.kind === 'secret');
+    const neighbors = new Set();
+    if (focusId) {
+      neighbors.add(focusId);
+      for (const e of visibleEdges) {
+        if (e.source === focusId) neighbors.add(e.target);
+        if (e.target === focusId) neighbors.add(e.source);
+      }
+    }
+
+    // Draw edges + animated data-packet pulses
+    visibleEdges.forEach((e, idx) => {
+      const a = neuralPositions.get(e.source);
+      const b = neuralPositions.get(e.target);
+      if (!a || !b) return;
+      const hi = !focusId || (e.source === focusId || e.target === focusId);
+      const alpha = hi ? (focusId ? 0.85 : 0.42) : 0.06;
+      ctx.beginPath();
+      ctx.strokeStyle = edgeColor(e.kind, alpha);
+      ctx.lineWidth = (e.kind === 'risk' || e.kind === 'secret') ? 1.8 : 1.1;
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      if (hi) {
+        const speed = (e.kind === 'risk' || e.kind === 'secret') ? 0.52 : 0.28;
+        const p = (t * speed + idx * 0.17) % 1;
+        const px = a.x + (b.x - a.x) * p;
+        const py = a.y + (b.y - a.y) * p;
+        ctx.beginPath();
+        ctx.fillStyle = edgeColor(e.kind, 0.95);
+        ctx.arc(px, py, (e.kind === 'risk' || e.kind === 'secret') ? 2.6 : 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // Rotating orbital shield ring around Host Core
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * 0.35);
+    ctx.strokeStyle = 'rgba(52,211,153,0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 31, 0, Math.PI * 0.7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 31, Math.PI, Math.PI * 1.7);
+    ctx.stroke();
+    ctx.restore();
+
+    // Draw nodes
+    const nodes = state.graph.nodes || [];
+    for (const n of nodes) {
+      if (state.neuralRiskOnly && n.kind !== 'host' && n.kind !== 'runtime' && n.kind !== 'secret' && n.risk_level !== 'critical' && n.risk_level !== 'high' && !n.has_secrets) {
+        continue;
+      }
+      const p = neuralPositions.get(n.id);
+      if (!p) continue;
+      const hi = !focusId || neighbors.has(n.id);
+      const col = nodeColor(n);
+      ctx.globalAlpha = hi ? 1 : 0.16;
+
+      // Ambient halo
+      if (n.kind === 'host' || n.kind === 'runtime' || n.risk_level === 'critical' || n.id === focusId) {
+        const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.r * 2.4);
+        grad.addColorStop(0, col + '55');
+        grad.addColorStop(1, col + '00');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.fillStyle = '#070b14';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = n.id === state.neuralSelectedId ? 2.8 : 1.7;
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.fillStyle = col;
+      ctx.arc(p.x, p.y, p.r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label
+      if (hi || n.kind === 'host' || n.kind === 'runtime') {
+        ctx.font = n.kind === 'host' || n.kind === 'runtime' ? '700 10px "Cascadia Code", monospace' : '500 9.5px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.fillText(n.label, p.x, p.y + p.r + 12);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+    neuralRAF = requestAnimationFrame(drawNeuralFrame);
+  }
+
+  function screenToWorld(clientX, clientY) {
+    const canvas = $('constellation-canvas');
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const w = rect.width;
+    const h = rect.height;
+    return {
+      x: (sx - w / 2 - state.neuralPanX) / state.neuralZoom + w / 2,
+      y: (sy - h / 2 - state.neuralPanY) / state.neuralZoom + h / 2,
+    };
+  }
+
+  function findNeuralNodeAt(wx, wy) {
+    for (const n of state.graph.nodes || []) {
+      const p = neuralPositions.get(n.id);
+      if (!p) continue;
+      if (Math.hypot(wx - p.x, wy - p.y) <= p.r + 6) return n;
+    }
+    return null;
+  }
+
+  function renderNeuralInspector() {
+    const host = $('neural-inspector');
+    clearNode(host);
+    const nCount = (state.graph.nodes || []).length;
+    const eCount = (state.graph.edges || []).length;
+    $('neural-stats').textContent = nCount + 'n · ' + eCount + 'e';
+
+    const targetId = state.neuralSelectedId || state.neuralHoverId || 'host:local';
+    const node = (state.graph.nodes || []).find((n) => n.id === targetId);
+    if (!node) {
+      host.appendChild(el('div', 'empty-state', 'Click any glowing node on the constellation to inspect its blast radius.'));
+      return;
+    }
+
+    const head = el('div', 'source-card');
+    const top = el('div', 'source-head');
+    top.appendChild(el('span', '', node.label));
+    top.appendChild(el('span', 'mini-pill pill-' + (node.risk_level && node.risk_level !== 'info' ? node.risk_level : 'cyan'), node.kind.toUpperCase()));
+    head.appendChild(top);
+    const grid = el('div', 'kv-grid');
+    const kv = (k, v) => { if (v !== undefined && v !== null && v !== '') { grid.appendChild(el('div', 'kv-key', k)); grid.appendChild(el('div', 'kv-val', v)); } };
+    kv('EVENTS', fmtNum(node.events));
+    kv('TOKENS OBS', node.tokens ? fmtNum(node.tokens) : '0');
+    kv('AGENT', node.agent_type || 'local host');
+    kv('WORKSPACE', node.workspace || '');
+    kv('RISK POSTURE', (node.risk_level || 'info').toUpperCase());
+    kv('SECRETS', node.has_secrets ? 'Cleartext hit masked' : 'Clean');
+    head.appendChild(grid);
+    host.appendChild(head);
+
+    if (node.kind === 'session') {
+      const btn = el('button', 'action-btn', 'OPEN SESSION IN LIVE FEED →');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        state.selectedSession = node.id.replace(/^sess:/, '');
+        state.activeKind = 'ALL';
+        state.activeExactRisk = '';
+        syncFilterButtons();
+        switchView('feed');
+        renderFleet();
+        refreshQuery(false);
+      });
+      host.appendChild(btn);
+    } else if (node.kind === 'asset') {
+      const btn = el('button', 'action-btn', 'FILTER EXEC BY ' + node.label.toUpperCase() + ' →');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        state.selectedSession = '';
+        state.activeKind = 'EXEC';
+        state.activeExactRisk = '';
+        state.search = node.label;
+        $('search-input').value = node.label;
+        syncFilterButtons();
+        switchView('feed');
+        renderFleet();
+        refreshQuery(false);
+      });
+      host.appendChild(btn);
+    } else if (node.kind === 'secret') {
+      const btn = el('button', 'action-btn', 'TRACE SECRET PROVENANCE →');
+      btn.type = 'button';
+      btn.addEventListener('click', () => switchView('security'));
+      host.appendChild(btn);
+    }
+
+    const connected = (state.graph.edges || []).filter((e) => e.source === node.id || e.target === node.id);
+    if (connected.length) {
+      host.appendChild(el('div', 'shield-section-title', 'CONNECTED BLAST-RADIUS EDGES (' + connected.length + ')'));
+      for (const e of connected.slice(0, 12)) {
+        const otherId = e.source === node.id ? e.target : e.source;
+        const other = (state.graph.nodes || []).find((x) => x.id === otherId);
+        if (!other) continue;
+        const b = el('button', 'detector-row');
+        b.type = 'button';
+        b.style.cursor = 'pointer';
+        b.style.width = '100%';
+        b.appendChild(el('span', '', other.label));
+        b.appendChild(el('span', 'mini-pill pill-' + (e.kind === 'risk' ? 'critical' : e.kind === 'secret' ? 'warn' : e.kind === 'thinking' ? 'violet' : 'cyan'), e.kind.toUpperCase()));
+        b.addEventListener('click', () => {
+          state.neuralSelectedId = other.id;
+          renderNeuralInspector();
+        });
+        host.appendChild(b);
+      }
+    }
+  }
+
+  async function loadNeuralMap() {
+    try {
+      const snap = await rpc('getGraph', {});
+      state.graph = snap || { nodes: [], edges: [] };
+      neuralPositions.clear();
+      renderNeuralInspector();
+      if (!neuralRAF) neuralRAF = requestAnimationFrame(drawNeuralFrame);
+    } catch {}
+  }
+
+  // ---- View 3: Executables & Radar (Click to Expand / Filter) ----
   const categoryDesc = {
     agent_runtime: 'Primary AI agent host or language server process.',
     shell: 'Command shell spawned to execute agent commands.',
@@ -1123,7 +1453,9 @@
     document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
 
-    if (name === 'radar') {
+    if (name === 'neural') {
+      await loadNeuralMap();
+    } else if (name === 'radar') {
       try {
         const res = await rpc('getProcesses', {});
         state.processes = res.processes || [];
@@ -1165,9 +1497,10 @@
     const q = query.trim().toLowerCase();
     const items = [
       { label: 'View: Live Feed', tag: '1', run: () => switchView('feed') },
-      { label: 'View: Executables & Radar', tag: '2', run: () => switchView('radar') },
-      { label: 'View: Security Matrix', tag: '3', run: () => switchView('security') },
-      { label: 'View: Sources & Plugins', tag: '4', run: () => switchView('sources') },
+      { label: 'View: Neural Constellation Map', tag: '2', run: () => switchView('neural') },
+      { label: 'View: Executables & Radar', tag: '3', run: () => switchView('radar') },
+      { label: 'View: Security Matrix', tag: '4', run: () => switchView('security') },
+      { label: 'View: Sources & Plugins', tag: '5', run: () => switchView('sources') },
       { label: 'Modal: Fleet Directory (All Sessions)', tag: 'KPI', run: openFleetModal },
       { label: 'Modal: Observed Token Burn', tag: 'KPI', run: openTokensModal },
       { label: 'Filter: CRITICAL Events Only', tag: 'RISK', run: () => setRisk('critical') },
@@ -1372,9 +1705,65 @@
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === '1') switchView('feed');
-      if (e.key === '2') switchView('radar');
-      if (e.key === '3') switchView('security');
-      if (e.key === '4') switchView('sources');
+      if (e.key === '2') switchView('neural');
+      if (e.key === '3') switchView('radar');
+      if (e.key === '4') switchView('security');
+      if (e.key === '5') switchView('sources');
+    });
+
+    // Wire Neural Constellation canvas interactions
+    const nCanvas = $('constellation-canvas');
+    if (nCanvas) {
+      nCanvas.addEventListener('mousedown', (e) => {
+        neuralDragging = true;
+        neuralDragMoved = false;
+        neuralDragStart = { x: e.clientX, y: e.clientY, px: state.neuralPanX, py: state.neuralPanY };
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (state.view !== 'neural') return;
+        if (neuralDragging) {
+          const dx = e.clientX - neuralDragStart.x;
+          const dy = e.clientY - neuralDragStart.y;
+          if (Math.hypot(dx, dy) > 4) neuralDragMoved = true;
+          state.neuralPanX = neuralDragStart.px + dx;
+          state.neuralPanY = neuralDragStart.py + dy;
+          return;
+        }
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const hit = findNeuralNodeAt(pt.x, pt.y);
+        const nextId = hit ? hit.id : '';
+        if (nextId !== state.neuralHoverId) {
+          state.neuralHoverId = nextId;
+          nCanvas.style.cursor = hit ? 'pointer' : 'grab';
+          renderNeuralInspector();
+        }
+      });
+      window.addEventListener('mouseup', (e) => {
+        if (!neuralDragging) return;
+        neuralDragging = false;
+        if (!neuralDragMoved && state.view === 'neural') {
+          const pt = screenToWorld(e.clientX, e.clientY);
+          const hit = findNeuralNodeAt(pt.x, pt.y);
+          state.neuralSelectedId = hit ? hit.id : '';
+          renderNeuralInspector();
+        }
+      });
+      nCanvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 0.9;
+        state.neuralZoom = Math.min(2.6, Math.max(0.55, state.neuralZoom * factor));
+      }, { passive: false });
+    }
+    $('btn-neural-risk').addEventListener('click', () => {
+      state.neuralRiskOnly = !state.neuralRiskOnly;
+      $('btn-neural-risk').classList.toggle('active', state.neuralRiskOnly);
+    });
+    $('btn-neural-reset').addEventListener('click', () => {
+      state.neuralZoom = 1;
+      state.neuralPanX = 0;
+      state.neuralPanY = 0;
+      state.neuralSelectedId = '';
+      renderNeuralInspector();
     });
 
     setInterval(() => {

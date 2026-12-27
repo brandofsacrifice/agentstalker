@@ -453,6 +453,9 @@ func (h *hostState) handleIPC(raw string) {
 			"commands":  h.store.TopCommands(120),
 		}, "")
 
+	case "getGraph":
+		reply(true, h.store.Graph(24), "")
+
 	case "getSecurityMatrix":
 		var p struct {
 			Domain string `json:"domain"`

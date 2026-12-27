@@ -228,3 +228,32 @@ type DeltaBatch struct {
 	Posture     SecurityPosture `json:"posture"`
 	TotalStored int             `json:"total_stored"`
 }
+
+// GraphNode represents a node in the 2030 Live Neural Constellation map.
+type GraphNode struct {
+	ID         string    `json:"id"`
+	Label      string    `json:"label"`
+	Kind       string    `json:"kind"` // host | runtime | session | asset | secret
+	ParentID   string    `json:"parent_id,omitempty"`
+	AgentType  string    `json:"agent_type,omitempty"`
+	Workspace  string    `json:"workspace,omitempty"`
+	Events     int       `json:"events"`
+	Tokens     int64     `json:"tokens"`
+	RiskLevel  RiskLevel `json:"risk_level"`
+	Active     bool      `json:"active"`
+	HasSecrets bool      `json:"has_secrets,omitempty"`
+}
+
+// GraphEdge connects two nodes in the Neural Constellation blast-radius graph.
+type GraphEdge struct {
+	Source string `json:"source"`
+	Target string `json:"target"`
+	Kind   string `json:"kind"` // parent | exec | thinking | risk | secret
+	Weight int    `json:"weight"`
+}
+
+// GraphSnapshot is the deterministic topology payload for the Neural Constellation canvas.
+type GraphSnapshot struct {
+	Nodes []GraphNode `json:"nodes"`
+	Edges []GraphEdge `json:"edges"`
+}

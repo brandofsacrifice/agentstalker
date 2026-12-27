@@ -809,3 +809,241 @@ func highestSecurityRisk(rules []model.RiskMatch) model.RiskLevel {
 	}
 	return best
 }
+
+// Graph builds a deterministic blast-radius topology snapshot (zero tokens)
+// connecting the air-gapped host core, agent runtimes, top sessions/subagents,
+// executed binaries, and cleartext-secret provenance hits.
+func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if maxSessions <= 0 || maxSessions > 36 {
+		maxSessions = 24
+	}
+
+	nodes := make([]model.GraphNode, 0, 64)
+	edges := make([]model.GraphEdge, 0, 96)
+	added := make(map[string]bool)
+	addNode := func(n model.GraphNode) {
+		if !added[n.ID] {
+			added[n.ID] = true
+			nodes = append(nodes, n)
+		}
+	}
+
+	addNode(model.GraphNode{
+		ID:        "host:local",
+		Label:     "AIR-GAPPED HOST",
+		Kind:      "host",
+		Events:    s.counts.Total,
+		RiskLevel: model.RiskInfo,
+		Active:    true,
+	})
+
+	// Pick highest-value sessions: all flagged/active first, then most recent.
+	sessList := make([]*model.AgentSession, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		sessList = append(sessList, sess)
+	}
+	sort.Slice(sessList, func(i, j int) bool {
+		ri, rj := model.RiskRank(sessList[i].HighestRisk), model.RiskRank(sessList[j].HighestRisk)
+		if ri != rj {
+			return ri > rj
+		}
+		if sessList[i].Status != sessList[j].Status {
+			return sessList[i].Status == "active"
+		}
+		return sessList[i].LastActivity > sessList[j].LastActivity
+	})
+	if len(sessList) > maxSessions {
+		sessList = sessList[:maxSessions]
+	}
+
+	// Track which sessions have real secret provenance hits.
+	secretSess := make(map[string]int)
+	for _, h := range s.redactionHits {
+		secretSess[h.SessionID] += h.Count
+	}
+
+	// Runtime hubs + edges from host core.
+	rtEvents := make(map[string]int)
+	rtTokens := make(map[string]int64)
+	rtRisk := make(map[string]model.RiskLevel)
+	sessIncluded := make(map[string]bool)
+
+	for _, sess := range sessList {
+		rt := sess.AgentType
+		if rt == "" {
+			rt = "custom"
+		}
+		rtEvents[rt] += sess.EventCount
+		rtTokens[rt] += sess.InputTokens + sess.OutputTokens
+		if model.RiskRank(sess.HighestRisk) > model.RiskRank(rtRisk[rt]) {
+			rtRisk[rt] = sess.HighestRisk
+		}
+		sessIncluded[sess.ID] = true
+	}
+
+	for rt, evCnt := range rtEvents {
+		rtID := "rt:" + rt
+		addNode(model.GraphNode{
+			ID:        rtID,
+			Label:     strings.ToUpper(rt),
+			Kind:      "runtime",
+			AgentType: rt,
+			Events:    evCnt,
+			Tokens:    rtTokens[rt],
+			RiskLevel: rtRisk[rt],
+			Active:    true,
+		})
+		edgeKind := "exec"
+		if model.RiskRank(rtRisk[rt]) >= model.RiskRank(model.RiskHigh) {
+			edgeKind = "risk"
+		}
+		edges = append(edges, model.GraphEdge{
+			Source: "host:local",
+			Target: rtID,
+			Kind:   edgeKind,
+			Weight: evCnt,
+		})
+	}
+
+	for _, sess := range sessList {
+		sID := "sess:" + sess.ID
+		hasSec := secretSess[sess.ID] > 0
+		label := sess.Title
+		if len(label) > 26 {
+			label = label[:25] + "…"
+		}
+		addNode(model.GraphNode{
+			ID:         sID,
+			Label:      label,
+			Kind:       "session",
+			ParentID:   sess.ParentID,
+			AgentType:  sess.AgentType,
+			Workspace:  sess.Workspace,
+			Events:     sess.EventCount,
+			Tokens:     sess.InputTokens + sess.OutputTokens,
+			RiskLevel:  sess.HighestRisk,
+			Active:     sess.Status == "active",
+			HasSecrets: hasSec,
+		})
+
+		src := "rt:" + sess.AgentType
+		eKind := "exec"
+		if sess.ParentID != "" && sessIncluded[sess.ParentID] {
+			src = "sess:" + sess.ParentID
+			eKind = "parent"
+		} else if sess.ThinkingCount > sess.ExecCount && sess.ThinkingCount > 0 {
+			eKind = "thinking"
+		}
+		if hasSec {
+			eKind = "secret"
+		} else if model.RiskRank(sess.HighestRisk) >= model.RiskRank(model.RiskHigh) {
+			eKind = "risk"
+		}
+		edges = append(edges, model.GraphEdge{
+			Source: src,
+			Target: sID,
+			Kind:   eKind,
+			Weight: maxInt(1, sess.EventCount),
+		})
+	}
+
+	// Add top 10 executed binary asset nodes linked to the last agent runtime that ran them.
+	cmdList := make([]*model.CommandStat, 0, len(s.commands))
+	for _, st := range s.commands {
+		if st.Binary != "" {
+			cmdList = append(cmdList, st)
+		}
+	}
+	binCounts := make(map[string]int)
+	binRisk := make(map[string]model.RiskLevel)
+	binAgent := make(map[string]string)
+	for _, c := range cmdList {
+		b := strings.ToLower(c.Binary)
+		binCounts[b] += c.Count
+		if model.RiskRank(c.HighestRisk) > model.RiskRank(binRisk[b]) {
+			binRisk[b] = c.HighestRisk
+		}
+		if c.LastAgent != "" {
+			binAgent[b] = c.LastAgent
+		}
+	}
+	type binItem struct {
+		name  string
+		count int
+	}
+	var bins []binItem
+	for k, v := range binCounts {
+		bins = append(bins, binItem{name: k, count: v})
+	}
+	sort.Slice(bins, func(i, j int) bool { return bins[i].count > bins[j].count })
+	if len(bins) > 10 {
+		bins = bins[:10]
+	}
+	for _, b := range bins {
+		aID := "asset:" + b.name
+		r := binRisk[b.name]
+		if r == "" {
+			r = model.RiskInfo
+		}
+		addNode(model.GraphNode{
+			ID:        aID,
+			Label:     b.name,
+			Kind:      "asset",
+			AgentType: binAgent[b.name],
+			Events:    b.count,
+			RiskLevel: r,
+		})
+		rtID := "rt:" + binAgent[b.name]
+		if added[rtID] {
+			ek := "exec"
+			if model.RiskRank(r) >= model.RiskRank(model.RiskHigh) {
+				ek = "risk"
+			}
+			edges = append(edges, model.GraphEdge{
+				Source: rtID,
+				Target: aID,
+				Kind:   ek,
+				Weight: b.count,
+			})
+		}
+	}
+
+	// Secret shield satellite node if real cleartext hits exist.
+	if len(s.redactionHits) > 0 {
+		addNode(model.GraphNode{
+			ID:         "secret:shield",
+			Label:      "CLEARTEXT LEAKS",
+			Kind:       "secret",
+			Events:     int(s.secretsTotal),
+			RiskLevel:  model.RiskHigh,
+			HasSecrets: true,
+		})
+		seenSecSess := make(map[string]bool)
+		for _, h := range s.redactionHits {
+			if seenSecSess[h.SessionID] {
+				continue
+			}
+			seenSecSess[h.SessionID] = true
+			if added["sess:"+h.SessionID] {
+				edges = append(edges, model.GraphEdge{
+					Source: "sess:" + h.SessionID,
+					Target: "secret:shield",
+					Kind:   "secret",
+					Weight: 1,
+				})
+			}
+		}
+	}
+
+	return model.GraphSnapshot{Nodes: nodes, Edges: edges}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

@@ -86,15 +86,18 @@
       <button class="nav-tab active" data-view="feed" type="button">
         <span class="nav-idx">1</span><span>LIVE FEED</span>
       </button>
+      <button class="nav-tab" data-view="neural" type="button">
+        <span class="nav-idx">2</span><span>NEURAL MAP</span>
+      </button>
       <button class="nav-tab" data-view="radar" type="button">
-        <span class="nav-idx">2</span><span>EXECUTABLES &amp; RADAR</span>
+        <span class="nav-idx">3</span><span>RADAR</span>
       </button>
       <button class="nav-tab" data-view="security" type="button">
-        <span class="nav-idx">3</span><span>SECURITY MATRIX</span>
+        <span class="nav-idx">4</span><span>SECURITY MATRIX</span>
         <span id="nav-alert-badge" class="nav-badge hidden">0</span>
       </button>
       <button class="nav-tab" data-view="sources" type="button">
-        <span class="nav-idx">4</span><span>SOURCES &amp; PLUGINS</span>
+        <span class="nav-idx">5</span><span>SOURCES</span>
       </button>
       <div class="nav-spacer"></div>
       <button id="buffer-meter" class="buffer-meter" type="button" title="Open Security Self-Audit & Engine Health">0 / 50,000 buffered ↗</button>
@@ -158,7 +161,36 @@
         </aside>
       </section>
 
-      <!-- VIEW 2: EXECUTABLES & RADAR -->
+      <!-- VIEW 2: NEURAL CONSTELLATION (2030 BLAST-RADIUS GRAPH) -->
+      <section id="view-neural" class="view neural-layout">
+        <div class="neural-canvas-card">
+          <div class="neural-hud-top">
+            <div class="neural-title">LIVE NEURAL CONSTELLATION · BLAST-RADIUS TOPOLOGY</div>
+            <div class="neural-controls">
+              <button id="btn-neural-risk" class="mini-btn" type="button">RISK PATHS ONLY</button>
+              <button id="btn-neural-reset" class="mini-btn" type="button">RESET VIEW</button>
+            </div>
+          </div>
+          <canvas id="constellation-canvas"></canvas>
+          <div class="neural-hud-legend">
+            <span class="leg-item"><span class="leg-dot dot-emerald"></span>HOST CORE</span>
+            <span class="leg-item"><span class="leg-dot dot-cyan"></span>RUNTIME / EXEC</span>
+            <span class="leg-item"><span class="leg-dot dot-violet"></span>THINKING</span>
+            <span class="leg-item"><span class="leg-dot dot-crimson"></span>SECURITY FLAG</span>
+            <span class="leg-item"><span class="leg-dot dot-amber"></span>CLEARTEXT HIT</span>
+            <span class="pane-meta">Drag to pan · Scroll to zoom · Click node to inspect</span>
+          </div>
+        </div>
+        <aside class="panel-card">
+          <div class="pane-header">
+            <span>NODE TELEMETRY</span>
+            <span id="neural-stats" class="pane-meta">0 nodes</span>
+          </div>
+          <div id="neural-inspector" class="inspector-body"></div>
+        </aside>
+      </section>
+
+      <!-- VIEW 3: EXECUTABLES & RADAR -->
       <section id="view-radar" class="view radar-layout">
         <div class="panel-card">
           <div class="pane-header">
