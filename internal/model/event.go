@@ -127,14 +127,37 @@ type AgentSession struct {
 
 // ProcessInfo represents a live OS process detected via native APIs (zero shell).
 type ProcessInfo struct {
-	PID       uint32  `json:"pid"`
-	PPID      uint32  `json:"ppid"`
-	Name      string  `json:"name"`
-	Category  string  `json:"category"` // agent_runtime | shell | interpreter | network | tool
-	MemoryMB  float64 `json:"memory_mb"`
-	FirstSeen string  `json:"first_seen"`
-	IsNew     bool    `json:"is_new"`
-	IsAgent   bool    `json:"is_agent"`
+	PID          uint32  `json:"pid"`
+	PPID         uint32  `json:"ppid"`
+	Name         string  `json:"name"`
+	AgentFamily  string  `json:"agent_family"`
+	Category     string  `json:"category"` // agent_runtime | shell | interpreter | network | tool
+	MemoryMB     float64 `json:"memory_mb"`
+	CPUPercent   float64 `json:"cpu_percent"`
+	Threads      uint32  `json:"threads"`
+	ExePath      string  `json:"exe_path,omitempty"`
+	FirstSeen    string  `json:"first_seen"`
+	IsNew        bool    `json:"is_new"`
+	IsAgent      bool    `json:"is_agent"`
+	CanTerminate bool    `json:"can_terminate"`
+}
+
+// ResourceSample captures one 2s poll point of CPU and RAM for an agent family.
+type ResourceSample struct {
+	TS    int64   `json:"ts"`
+	CPU   float64 `json:"cpu"`
+	RAMMB float64 `json:"ram_mb"`
+}
+
+// AgentResourceSummary aggregates live resource usage across all processes belonging to one agent family.
+type AgentResourceSummary struct {
+	Family       string           `json:"family"`
+	ProcessCount int              `json:"process_count"`
+	Threads      int              `json:"threads"`
+	CPUPercent   float64          `json:"cpu_percent"`
+	MemoryMB     float64          `json:"memory_mb"`
+	PeakMemoryMB float64          `json:"peak_memory_mb"`
+	History      []ResourceSample `json:"history"`
 }
 
 // CommandStat tracks deduplicated executable / command invocations across agents.

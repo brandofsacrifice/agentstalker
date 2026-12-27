@@ -31,8 +31,9 @@ type Store struct {
 	sessions      map[string]*model.AgentSession
 	sessionTokens map[string]map[int]bool // sessionID -> seen step indices (avoid double-counting)
 	commands      map[string]*model.CommandStat
-	sources       map[string]model.SourceStatus
-	processes     []model.ProcessInfo
+	sources        map[string]model.SourceStatus
+	processes      []model.ProcessInfo
+	agentResources []model.AgentResourceSummary
 
 	redactionByType  map[string]int
 	redactionHits    []model.RedactionHit
@@ -418,6 +419,22 @@ func (s *Store) Processes() []model.ProcessInfo {
 	defer s.mu.RUnlock()
 	out := make([]model.ProcessInfo, len(s.processes))
 	copy(out, s.processes)
+	return out
+}
+
+// SetAgentResources replaces the latest per-agent CPU/RAM resource summary slice.
+func (s *Store) SetAgentResources(list []model.AgentResourceSummary) {
+	s.mu.Lock()
+	s.agentResources = append([]model.AgentResourceSummary(nil), list...)
+	s.mu.Unlock()
+}
+
+// AgentResources returns the latest per-agent CPU/RAM resource summaries.
+func (s *Store) AgentResources() []model.AgentResourceSummary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]model.AgentResourceSummary, len(s.agentResources))
+	copy(out, s.agentResources)
 	return out
 }
 

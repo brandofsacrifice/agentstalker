@@ -12,6 +12,8 @@
     events: [],
     counts: { total: 0, actions: 0, exec: 0, thinking: 0, logs: 0, response: 0, alerts: 0, system: 0 },
     processes: [],
+    agentResources: [],
+    selectedAgentFamily: '',
     commands: [],
     sources: [],
     sparkline: [],
@@ -963,17 +965,118 @@
     tool: 'Developer CLI or helper executable.',
   };
 
+  function fmtRAM(mb) {
+    mb = Number(mb || 0);
+    if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
+    return mb.toFixed(0) + ' MB';
+  }
+
+  function updateRadarNavBadge() {
+    const b = $('nav-ram-badge');
+    if (!b) return;
+    let totalMB = 0;
+    for (const r of state.agentResources || []) totalMB += Number(r.memory_mb || 0);
+    if (totalMB > 0) {
+      b.textContent = fmtRAM(totalMB);
+      b.classList.remove('hidden');
+    } else {
+      b.classList.add('hidden');
+    }
+  }
+
+  function drawResourceSparkline(canvas, history) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    if (!history || !history.length) return;
+
+    let maxRAM = 64;
+    let maxCPU = 10;
+    for (const s of history) {
+      if (s.ram_mb > maxRAM) maxRAM = s.ram_mb;
+      if (s.cpu > maxCPU) maxCPU = s.cpu;
+    }
+    const drawLine = (getVal, maxV, color, fill) => {
+      ctx.beginPath();
+      history.forEach((s, i) => {
+        const x = history.length === 1 ? w : (i / (history.length - 1)) * w;
+        const y = h - 3 - (Math.max(0, getVal(s)) / maxV) * (h - 7);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      if (fill) {
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+    };
+    drawLine((s) => s.ram_mb, maxRAM * 1.12, 'rgba(167,139,250,0.85)', 'rgba(167,139,250,0.12)');
+    drawLine((s) => s.cpu, maxCPU * 1.12, 'rgba(34,211,238,0.95)', null);
+  }
+
   function renderRadar() {
+    updateRadarNavBadge();
+    const deck = $('agent-resource-deck');
+    if (deck) {
+      clearNode(deck);
+      for (const r of state.agentResources || []) {
+        const card = el('button', 'res-card' + (state.selectedAgentFamily === r.family ? ' active' : ''));
+        card.type = 'button';
+        card.title = 'Click to filter Process Tree to ' + r.family;
+        const head = el('div', 'res-card-head');
+        head.appendChild(el('span', 'res-fam', r.family.toUpperCase()));
+        head.appendChild(el('span', 'mini-pill pill-cyan', r.process_count + ' proc'));
+        card.appendChild(head);
+
+        const mets = el('div', 'res-metrics');
+        mets.appendChild(el('span', 'res-cpu', 'CPU ' + r.cpu_percent.toFixed(1) + '%'));
+        mets.appendChild(el('span', 'res-ram', 'RAM ' + fmtRAM(r.memory_mb)));
+        card.appendChild(mets);
+
+        const cv = document.createElement('canvas');
+        cv.className = 'res-spark';
+        cv.width = 210;
+        cv.height = 34;
+        card.appendChild(cv);
+        drawResourceSparkline(cv, r.history || []);
+
+        const foot = el('div', 'res-foot');
+        foot.appendChild(el('span', '', 'PEAK ' + fmtRAM(r.peak_memory_mb)));
+        foot.appendChild(el('span', '', r.threads + ' thr'));
+        card.appendChild(foot);
+
+        card.addEventListener('click', () => {
+          state.selectedAgentFamily = state.selectedAgentFamily === r.family ? '' : r.family;
+          renderRadar();
+        });
+        deck.appendChild(card);
+      }
+    }
+
+    const famFilter = state.selectedAgentFamily;
+    const clrBtn = $('btn-radar-clear-fam');
+    if (clrBtn) clrBtn.classList.toggle('hidden', !famFilter);
+    const titleEl = $('proc-header-title');
+    if (titleEl) titleEl.textContent = famFilter ? ('PROCESSES · ' + famFilter.toUpperCase() + ' ONLY') : 'LIVE AGENT PROCESS TREE (NATIVE WIN32 · CLICK TO EXPAND)';
+
     const pHost = $('process-tree');
     clearNode(pHost);
-    $('proc-count').textContent = String(state.processes.length);
-    if (!state.processes.length) {
+    const filtered = state.processes.filter((p) => !famFilter || (p.agent_family || 'Other') === famFilter);
+    $('proc-count').textContent = String(filtered.length);
+    if (!filtered.length) {
       pHost.appendChild(el('div', 'empty-state', 'No matching local agent runtimes detected right now.'));
     } else {
       const byPid = new Map(state.processes.map((p) => [p.pid, p]));
       let maxMem = 128;
-      for (const p of state.processes) if (p.memory_mb > maxMem) maxMem = p.memory_mb;
-      const sorted = [...state.processes].sort((a, b) => {
+      for (const p of filtered) if (p.memory_mb > maxMem) maxMem = p.memory_mb;
+      const sorted = [...filtered].sort((a, b) => {
         if (a.is_agent !== b.is_agent) return a.is_agent ? -1 : 1;
         return b.memory_mb - a.memory_mb;
       });
@@ -989,6 +1092,7 @@
         if (p.is_new) nameWrap.appendChild(el('span', 'mini-pill pill-cyan', 'NEW'));
         row.appendChild(nameWrap);
         row.appendChild(el('span', 'mini-pill ' + (p.category === 'shell' ? 'pill-warn' : p.is_agent ? 'pill-cyan' : 'pill-violet'), p.category));
+        row.appendChild(el('span', 'res-cpu', (p.cpu_percent || 0).toFixed(1) + '%'));
         row.appendChild(el('span', 'pane-meta', 'PID ' + p.pid));
         const memBox = el('div', '');
         memBox.appendChild(el('div', 'pane-meta', p.memory_mb.toFixed(1) + ' MB'));
@@ -998,6 +1102,7 @@
         bw.appendChild(bar);
         memBox.appendChild(bw);
         row.appendChild(memBox);
+        row.appendChild(el('span', 'pane-meta', (p.threads || 0) + 't'));
         row.addEventListener('click', () => {
           if (state.expandedProcPids.has(p.pid)) state.expandedProcPids.delete(p.pid);
           else state.expandedProcPids.add(p.pid);
@@ -1006,14 +1111,23 @@
         card.appendChild(row);
         if (expanded) {
           const det = el('div', 'proc-detail');
-          const txt = el('div', '');
-          txt.appendChild(el('div', '', categoryDesc[p.category] || 'Child process tracked under agent tree.'));
-          txt.appendChild(el('div', 'pane-meta', 'PPID ' + p.ppid + (parent ? ' (' + parent.name + ')' : '') + ' · First seen ' + fmtTime(p.first_seen)));
-          det.appendChild(txt);
-          const cp = el('button', 'mini-btn', 'COPY PID');
-          cp.type = 'button';
-          cp.addEventListener('click', (e) => { e.stopPropagation(); copyString(String(p.pid), 'PID ' + p.pid); });
-          det.appendChild(cp);
+          det.appendChild(el('div', '', (categoryDesc[p.category] || 'Child process tracked under agent tree.') + ' · Family: ' + (p.agent_family || 'Other')));
+          det.appendChild(el('div', 'pane-meta', 'PPID ' + p.ppid + (parent ? ' (' + parent.name + ')' : '') + ' · Threads ' + (p.threads || 0) + ' · First seen ' + fmtTime(p.first_seen)));
+          if (p.exe_path) det.appendChild(el('div', 'hit-path', p.exe_path));
+          const acts = el('div', 'proc-detail-actions');
+          const leftBtns = el('div', 'risk-btn-row');
+          const cpPid = el('button', 'mini-btn', 'COPY PID');
+          cpPid.type = 'button';
+          cpPid.addEventListener('click', (e) => { e.stopPropagation(); copyString(String(p.pid), 'PID ' + p.pid); });
+          leftBtns.appendChild(cpPid);
+          if (p.exe_path) {
+            const cpPath = el('button', 'mini-btn', 'COPY PATH');
+            cpPath.type = 'button';
+            cpPath.addEventListener('click', (e) => { e.stopPropagation(); copyString(p.exe_path, 'executable path'); });
+            leftBtns.appendChild(cpPath);
+          }
+          acts.appendChild(leftBtns);
+          det.appendChild(acts);
           card.appendChild(det);
         }
         pHost.appendChild(card);
@@ -1672,6 +1786,7 @@
       try {
         const res = await rpc('getProcesses', {});
         state.processes = res.processes || [];
+        state.agentResources = res.agent_resources || [];
         state.commands = res.commands || [];
         renderRadar();
       } catch {}
@@ -2018,15 +2133,21 @@
       renderNeuralInspector();
     });
 
+    const clrFam = $('btn-radar-clear-fam');
+    if (clrFam) clrFam.addEventListener('click', () => {
+      state.selectedAgentFamily = '';
+      renderRadar();
+    });
+
     setInterval(() => {
-      if (state.view === 'radar') {
-        rpc('getProcesses', {}).then((res) => {
-          state.processes = res.processes || [];
-          state.commands = res.commands || [];
-          renderRadar();
-        }).catch(() => {});
-      }
-    }, 3000);
+      rpc('getProcesses', {}).then((res) => {
+        state.processes = res.processes || [];
+        state.agentResources = res.agent_resources || [];
+        state.commands = res.commands || [];
+        updateRadarNavBadge();
+        if (state.view === 'radar') renderRadar();
+      }).catch(() => {});
+    }, 2200);
   }
 
   async function boot() {
@@ -2037,12 +2158,14 @@
       state.events = data.events || [];
       state.counts = data.counts || state.counts;
       state.processes = data.processes || [];
+      state.agentResources = data.agent_resources || [];
       state.commands = data.commands || [];
       state.sources = data.sources || [];
       state.sparkline = data.sparkline || [];
       state.posture = data.posture || state.posture;
       state.totalStored = data.total_stored || 0;
       updateKPIs();
+      updateRadarNavBadge();
       drawSparkline(-1);
       renderFleet();
       renderStream();

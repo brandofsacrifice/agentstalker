@@ -413,15 +413,16 @@ func (h *hostState) handleIPC(raw string) {
 		h.ready = true
 		h.pushMu.Unlock()
 		reply(true, map[string]any{
-			"sessions":     h.store.Sessions(),
-			"events":       h.store.QueryEvents(model.EventFilter{Limit: 250}, true),
-			"counts":       h.store.Counts(),
-			"processes":    h.store.Processes(),
-			"commands":     h.store.TopCommands(100),
-			"sources":      h.store.Sources(),
-			"sparkline":    h.store.Sparkline(),
-			"posture":      h.store.Posture(),
-			"total_stored": h.store.TotalStored(),
+			"sessions":        h.store.Sessions(),
+			"events":          h.store.QueryEvents(model.EventFilter{Limit: 250}, true),
+			"counts":          h.store.Counts(),
+			"processes":       h.store.Processes(),
+			"agent_resources": h.store.AgentResources(),
+			"commands":        h.store.TopCommands(100),
+			"sources":         h.store.Sources(),
+			"sparkline":       h.store.Sparkline(),
+			"posture":         h.store.Posture(),
+			"total_stored":    h.store.TotalStored(),
 		}, "")
 
 	case "queryEvents":
@@ -450,8 +451,9 @@ func (h *hostState) handleIPC(raw string) {
 
 	case "getProcesses":
 		reply(true, map[string]any{
-			"processes": h.store.Processes(),
-			"commands":  h.store.TopCommands(120),
+			"processes":       h.store.Processes(),
+			"agent_resources": h.store.AgentResources(),
+			"commands":        h.store.TopCommands(120),
 		}, "")
 
 	case "getGraph":

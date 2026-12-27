@@ -91,6 +91,7 @@
       </button>
       <button class="nav-tab" data-view="radar" type="button">
         <span class="nav-idx">3</span><span>RADAR</span>
+        <span id="nav-ram-badge" class="nav-badge nav-badge-cyan hidden">0 MB</span>
       </button>
       <button class="nav-tab" data-view="security" type="button">
         <span class="nav-idx">4</span><span>SECURITY MATRIX</span>
@@ -197,19 +198,25 @@
 
       <!-- VIEW 3: EXECUTABLES & RADAR -->
       <section id="view-radar" class="view radar-layout">
-        <div class="panel-card">
-          <div class="pane-header">
-            <span>LIVE AGENT PROCESS TREE (NATIVE WIN32 · CLICK ROW TO EXPAND)</span>
-            <span id="proc-count" class="pane-meta">0</span>
+        <div id="agent-resource-deck" class="res-deck"></div>
+        <div class="radar-split">
+          <div class="panel-card">
+            <div class="pane-header">
+              <span id="proc-header-title">LIVE AGENT PROCESS TREE (NATIVE WIN32 · CLICK TO EXPAND)</span>
+              <div class="inspector-actions">
+                <button id="btn-radar-clear-fam" class="mini-btn hidden" type="button">SHOW ALL</button>
+                <span id="proc-count" class="pane-meta">0</span>
+              </div>
+            </div>
+            <div id="process-tree" class="scroll-pad"></div>
           </div>
-          <div id="process-tree" class="scroll-pad"></div>
-        </div>
-        <div class="panel-card">
-          <div class="pane-header">
-            <span>COMMAND FREQUENCY LEDGER (CLICK TO FILTER LIVE FEED)</span>
-            <span id="cmd-count" class="pane-meta">0</span>
+          <div class="panel-card">
+            <div class="pane-header">
+              <span>COMMAND FREQUENCY LEDGER (CLICK TO FILTER LIVE FEED)</span>
+              <span id="cmd-count" class="pane-meta">0</span>
+            </div>
+            <div id="command-ledger" class="scroll-pad"></div>
           </div>
-          <div id="command-ledger" class="scroll-pad"></div>
         </div>
       </section>
 
