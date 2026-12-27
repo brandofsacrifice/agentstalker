@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -703,7 +704,7 @@ func (h *hostState) handleIPC(raw string) {
 			reply(false, nil, err.Error())
 			return
 		}
-		reply(true, map[string]any{"added": src, "sources": h.store.Sources()}, "")
+		reply(true, map[string]any{"added": src, "sources": h.store.Sources(), "sessions": h.store.Sessions()}, "")
 
 	case "removeCustomSource":
 		var p struct {
@@ -717,7 +718,7 @@ func (h *hostState) handleIPC(raw string) {
 			reply(false, nil, err.Error())
 			return
 		}
-		reply(true, map[string]any{"sources": h.store.Sources()}, "")
+		reply(true, map[string]any{"sources": h.store.Sources(), "sessions": h.store.Sessions()}, "")
 
 	case "addRemoteSource":
 		var p struct {
@@ -741,7 +742,31 @@ func (h *hostState) handleIPC(raw string) {
 			reply(false, nil, err.Error())
 			return
 		}
-		reply(true, map[string]any{"added": src, "sources": h.store.Sources()}, "")
+		reply(true, map[string]any{"added": src, "sources": h.store.Sources(), "sessions": h.store.Sessions()}, "")
+
+	case "testRemoteSource":
+		var p struct {
+			Host   string `json:"host"`
+			Port   int    `json:"port"`
+			Mode   string `json:"mode"`
+			Target string `json:"target"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid remote test payload")
+			return
+		}
+		if h.adapters == nil {
+			reply(false, nil, "adapter manager unavailable")
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		msg, err := h.adapters.TestRemoteSource(ctx, p.Host, p.Port, p.Mode, p.Target)
+		cancel()
+		if err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"message": msg}, "")
 
 	case "removeRemoteSource":
 		var p struct {
@@ -755,7 +780,7 @@ func (h *hostState) handleIPC(raw string) {
 			reply(false, nil, err.Error())
 			return
 		}
-		reply(true, map[string]any{"sources": h.store.Sources()}, "")
+		reply(true, map[string]any{"sources": h.store.Sources(), "sessions": h.store.Sessions()}, "")
 
 	case "getWatchRules":
 		reply(true, map[string]any{"rules": h.adapters.WatchRules()}, "")

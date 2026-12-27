@@ -810,6 +810,7 @@
   let neuralDragging = false;
   let neuralDragMoved = false;
   let neuralDragStart = { x: 0, y: 0, px: 0, py: 0 };
+  let lastNeuralRefreshMs = 0;
 
   function computeNeuralLayout(w, h) {
     const pos = new Map();
@@ -817,16 +818,16 @@
     const cy = h / 2;
     const minDim = Math.min(w, h);
     const nodes = state.graph.nodes || [];
-    const runtimes = nodes.filter((n) => n.kind === 'runtime');
+    const hubs = nodes.filter((n) => n.kind === 'runtime' || n.kind === 'remote_host');
     const sessions = nodes.filter((n) => n.kind === 'session');
     const assets = nodes.filter((n) => n.kind === 'asset' || n.kind === 'secret');
 
     pos.set('host:local', { x: cx, y: cy, r: 22 });
 
     const rtR = minDim * 0.21;
-    runtimes.forEach((rt, i) => {
-      const ang = (i / Math.max(1, runtimes.length)) * Math.PI * 2 - Math.PI / 2;
-      pos.set(rt.id, { x: cx + Math.cos(ang) * rtR, y: cy + Math.sin(ang) * rtR, r: 14 });
+    hubs.forEach((rt, i) => {
+      const ang = (i / Math.max(1, hubs.length)) * Math.PI * 2 - Math.PI / 2;
+      pos.set(rt.id, { x: cx + Math.cos(ang) * rtR, y: cy + Math.sin(ang) * rtR, r: rt.kind === 'remote_host' ? 16 : 14 });
     });
 
     const sessR = minDim * 0.325;
@@ -848,6 +849,7 @@
   function edgeColor(kind, alpha) {
     if (kind === 'risk') return 'rgba(244,63,94,' + alpha + ')';
     if (kind === 'secret') return 'rgba(251,191,36,' + alpha + ')';
+    if (kind === 'ssh') return 'rgba(20,184,166,' + alpha + ')';
     if (kind === 'thinking') return 'rgba(167,139,250,' + alpha + ')';
     if (kind === 'parent') return 'rgba(52,211,153,' + alpha + ')';
     return 'rgba(34,211,238,' + alpha + ')';
@@ -855,6 +857,7 @@
 
   function nodeColor(n) {
     if (n.kind === 'host') return '#34d399';
+    if (n.kind === 'remote_host') return '#14b8a6';
     if (n.kind === 'secret' || n.has_secrets) return '#fbbf24';
     if (n.risk_level === 'critical') return '#f43f5e';
     if (n.risk_level === 'high') return '#fb7185';
@@ -927,10 +930,12 @@
       const alpha = hi ? (focusId ? 0.85 : 0.42) : 0.06;
       ctx.beginPath();
       ctx.strokeStyle = edgeColor(e.kind, alpha);
-      ctx.lineWidth = (e.kind === 'risk' || e.kind === 'secret') ? 1.8 : 1.1;
+      ctx.lineWidth = (e.kind === 'risk' || e.kind === 'secret' || e.kind === 'ssh') ? 1.8 : 1.1;
+      if (e.kind === 'ssh') ctx.setLineDash([5, 4]);
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
+      if (e.kind === 'ssh') ctx.setLineDash([]);
 
       if (hi) {
         const speed = (e.kind === 'risk' || e.kind === 'secret') ? 0.52 : 0.28;
@@ -984,7 +989,7 @@
     // Draw nodes
     const nodes = state.graph.nodes || [];
     for (const n of nodes) {
-      if (state.neuralRiskOnly && n.kind !== 'host' && n.kind !== 'runtime' && n.kind !== 'secret' && n.risk_level !== 'critical' && n.risk_level !== 'high' && !n.has_secrets) {
+      if (state.neuralRiskOnly && n.kind !== 'host' && n.kind !== 'runtime' && n.kind !== 'remote_host' && n.kind !== 'secret' && n.risk_level !== 'critical' && n.risk_level !== 'high' && !n.has_secrets) {
         continue;
       }
       const p = neuralPositions.get(n.id);
@@ -1006,7 +1011,7 @@
       }
 
       // Ambient halo
-      if (n.kind === 'host' || n.kind === 'runtime' || n.risk_level === 'critical' || n.id === focusId) {
+      if (n.kind === 'host' || n.kind === 'runtime' || n.kind === 'remote_host' || n.risk_level === 'critical' || n.id === focusId) {
         const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.r * 2.4);
         grad.addColorStop(0, col + '55');
         grad.addColorStop(1, col + '00');
@@ -1014,6 +1019,16 @@
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
         ctx.fill();
+      }
+      // Dashed satellite ring around Remote VPS hubs
+      if (n.kind === 'remote_host') {
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(20,184,166,0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.arc(p.x, p.y, p.r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       ctx.beginPath();
@@ -1030,8 +1045,8 @@
       ctx.fill();
 
       // Label
-      if (hi || n.kind === 'host' || n.kind === 'runtime') {
-        ctx.font = n.kind === 'host' || n.kind === 'runtime' ? '700 10px "Cascadia Code", monospace' : '500 9.5px "Segoe UI", sans-serif';
+      if (hi || n.kind === 'host' || n.kind === 'runtime' || n.kind === 'remote_host') {
+        ctx.font = (n.kind === 'host' || n.kind === 'runtime' || n.kind === 'remote_host') ? '700 10px "Cascadia Code", monospace' : '500 9.5px "Segoe UI", sans-serif';
         ctx.fillStyle = '#e2e8f0';
         ctx.textAlign = 'center';
         ctx.fillText(n.label, p.x, p.y + p.r + 12);
@@ -1124,6 +1139,21 @@
         state.activeExactRisk = '';
         state.search = node.label;
         $('search-input').value = node.label;
+        syncFilterButtons();
+        switchView('feed');
+        renderFleet();
+        refreshQuery(false);
+      });
+      host.appendChild(btn);
+    } else if (node.kind === 'remote_host') {
+      const btn = el('button', 'action-btn', 'FILTER VPS EVENTS →');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        state.selectedSession = '';
+        state.activeKind = 'ALL';
+        state.activeExactRisk = '';
+        state.search = node.workspace || node.label;
+        $('search-input').value = state.search;
         syncFilterButtons();
         switchView('feed');
         renderFleet();
@@ -1482,6 +1512,12 @@
     $('dc-op').textContent = fmtNum(opTotal);
     const resCountEl = $('tc-res');
     if (resCountEl) resCountEl.textContent = fmtNum(state.posture.resolved_count || (state.resolutions || []).length);
+    const handAllBtn = $('btn-handoff-all');
+    if (handAllBtn) {
+      const openAll = secTotal + redTotal;
+      handAllBtn.classList.toggle('hidden', openAll <= 0);
+      handAllBtn.textContent = 'HAND OFF ALL (' + openAll + ')';
+    }
     document.querySelectorAll('.dtab').forEach((b) => b.classList.toggle('active', b.dataset.domain === state.secDomain));
     document.querySelectorAll('.ttab').forEach((b) => b.classList.toggle('active', b.dataset.tview === state.secTriageView));
 
@@ -1827,6 +1863,7 @@
           try {
             const res = await rpc(isRemote ? 'removeRemoteSource' : 'removeCustomSource', { id: s.id });
             state.sources = res.sources || [];
+            if (res.sessions) { state.sessions = res.sessions; renderFleet(); }
             renderSources();
             showToast('Removed watcher: ' + s.name);
           } catch (err) { showToast('Error: ' + err.message); }
@@ -2297,6 +2334,15 @@
     const nextSecSum = (nextSec.critical || 0) + (nextSec.high || 0) + (nextSec.warn || 0);
     const nextResolved = Number(state.posture.resolved_count || 0);
     const nextRed = Number(state.posture.secrets_redacted_total || 0);
+    if (state.view === 'neural' && delta.sessions) {
+      const nowMs = Date.now();
+      if (nowMs - lastNeuralRefreshMs >= 2500) {
+        lastNeuralRefreshMs = nowMs;
+        rpc('getGraph', {}).then((snap) => {
+          if (snap) { state.graph = snap; neuralPositions.clear(); renderNeuralInspector(); }
+        }).catch(() => {});
+      }
+    }
     if (state.view === 'security' && (nextResolved !== prevResolved || nextSecSum !== prevSecSum || nextRed !== prevRed)) {
       loadSecurityMatrix();
     }
@@ -2607,6 +2653,26 @@
       });
     });
 
+    document.querySelectorAll('.stab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.stab;
+        document.querySelectorAll('.stab').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.src-tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'src-tab-' + target));
+      });
+    });
+
+    const handAllBtn = $('btn-handoff-all');
+    if (handAllBtn) {
+      handAllBtn.addEventListener('click', () => {
+        const s = secSev();
+        const openAll = (s.critical || 0) + (s.high || 0) + (s.warn || 0) + Number(state.posture.secrets_redacted_total || 0);
+        copyString(
+          'Use the agentstalker-triage skill to review and triage all open AgentStalker findings (' + openAll + ' open).',
+          'batch triage prompt'
+        );
+      });
+    }
+
     $('add-source-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const name = $('src-name').value.trim();
@@ -2617,6 +2683,7 @@
       try {
         const res = await rpc('addCustomSource', { name, agent_type: 'custom', path });
         state.sources = res.sources || [];
+        if (res.sessions) { state.sessions = res.sessions; renderFleet(); }
         renderSources();
         $('src-name').value = '';
         $('src-path').value = '';
@@ -2626,6 +2693,28 @@
         fb.textContent = err.message;
       }
     });
+
+    const testSshBtn = $('btn-test-ssh');
+    if (testSshBtn) {
+      testSshBtn.addEventListener('click', async () => {
+        const fb = $('rem-feedback');
+        fb.className = 'form-feedback';
+        fb.textContent = 'Testing SSH...';
+        const portVal = Number($('rem-port').value || 0);
+        try {
+          const res = await rpc('testRemoteSource', {
+            host: $('rem-host').value.trim(),
+            mode: $('rem-mode').value,
+            target: $('rem-target').value.trim(),
+            port: Number.isFinite(portVal) ? portVal : 0,
+          });
+          fb.textContent = res.message || 'SSH OK!';
+        } catch (err) {
+          fb.className = 'form-feedback err';
+          fb.textContent = err.message;
+        }
+      });
+    }
 
     const remForm = $('add-remote-form');
     if (remForm) {
@@ -2645,6 +2734,7 @@
             port: Number.isFinite(portVal) ? portVal : 0,
           });
           state.sources = res.sources || [];
+          if (res.sessions) { state.sessions = res.sessions; renderFleet(); }
           renderSources();
           $('rem-name').value = '';
           $('rem-host').value = '';

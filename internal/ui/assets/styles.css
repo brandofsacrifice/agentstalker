@@ -888,3 +888,18 @@ html, body {
 .replay-btn:hover { background: rgba(34, 211, 238, 0.22); }
 .replay-btn.playing { border-color: rgba(251, 191, 36, 0.55); background: rgba(251, 191, 36, 0.16); color: var(--amber); }
 .scrub-tick.playing { transform: scaleY(1.65) scaleX(1.35); background: #fff !important; box-shadow: 0 0 8px #22d3ee; z-index: 2; }
+.dot-teal { background: #14b8a6; box-shadow: 0 0 6px #14b8a6; }
+.src-tabs {
+  display: flex; border-bottom: 1px solid var(--border);
+  background: rgba(10, 15, 25, 0.85);
+}
+.stab {
+  flex: 1; padding: 9px 8px; border: none; border-bottom: 2px solid transparent;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em;
+  transition: all 0.14s ease;
+}
+.stab:hover { color: var(--text); }
+.stab.active { color: var(--cyan); border-bottom-color: var(--cyan); background: rgba(34, 211, 238, 0.06); }
+.src-tab-pane { display: none; }
+.src-tab-pane.active { display: block; }

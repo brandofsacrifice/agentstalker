@@ -184,7 +184,8 @@
           </div>
           <canvas id="constellation-canvas"></canvas>
           <div class="neural-hud-legend">
-            <span class="leg-item"><span class="leg-dot dot-emerald"></span>HOST CORE</span>
+            <span class="leg-item"><span class="leg-dot dot-emerald"></span>LOCAL HOST</span>
+            <span class="leg-item"><span class="leg-dot dot-teal"></span>REMOTE VPS</span>
             <span class="leg-item"><span class="leg-dot dot-cyan"></span>RUNTIME / EXEC</span>
             <span class="leg-item"><span class="leg-dot dot-violet"></span>THINKING</span>
             <span class="leg-item"><span class="leg-dot dot-crimson"></span>SECURITY FLAG</span>
@@ -253,6 +254,7 @@
                   <button class="dtab" data-domain="operational" type="button">OPERATIONAL <span class="fcount" id="dc-op">0</span></button>
                   <button class="dtab" data-domain="all" type="button">ALL</button>
                 </div>
+                <button id="btn-handoff-all" class="triage-btn handoff hidden" type="button" title="Copy a batch prompt to triage all open findings with agentstalker-triage">HAND OFF ALL</button>
               </div>
             </div>
             <div id="flagged-table" class="scroll-pad"></div>
@@ -278,107 +280,103 @@
         </div>
         <div class="sources-right-col">
           <div class="panel-card add-source-card">
-            <div class="pane-header">
-              <span>+ PLUG IN CUSTOM AGENT WATCHER</span>
-              <span class="pane-meta">JSONL OR PLAIN LOG</span>
+            <div class="src-tabs" role="tablist" aria-label="Add watcher or rule">
+              <button class="stab active" data-stab="local" type="button">LOCAL WATCHER</button>
+              <button class="stab" data-stab="remote" type="button">REMOTE SSH</button>
+              <button class="stab" data-stab="rules" type="button">WATCH RULES (<span id="watch-rules-count">0</span>)</button>
             </div>
-            <form id="add-source-form" class="source-form">
-              <label class="form-field">
-                <span>AGENT / PROJECT NAME</span>
-                <input id="src-name" class="search-input" type="text" placeholder="e.g. nebula-api, quantum-mesh, edge-proxy" required>
-              </label>
-              <label class="form-field">
-                <span>LOCAL FILE, FOLDER, OR GLOB</span>
-                <input id="src-path" class="search-input" type="text" placeholder="e.g. C:\Users\You\MyAgent\logs\*.jsonl" required>
-              </label>
-              <div class="form-actions">
-                <button class="action-btn" type="submit">ADD WATCHER</button>
-                <span id="src-feedback" class="form-feedback"></span>
-              </div>
-            </form>
-          </div>
-          <div class="panel-card add-source-card">
-            <div class="pane-header">
-              <span>+ PLUG IN REMOTE SSH WATCHER</span>
-              <span class="pane-meta">PULL-ONLY · 0 KEYS STORED</span>
+            <div id="src-tab-local" class="src-tab-pane active">
+              <form id="add-source-form" class="source-form">
+                <label class="form-field">
+                  <span>AGENT / PROJECT NAME</span>
+                  <input id="src-name" class="search-input" type="text" placeholder="e.g. nebula-api, quantum-mesh, edge-proxy" required>
+                </label>
+                <label class="form-field">
+                  <span>LOCAL FILE, FOLDER, OR GLOB</span>
+                  <input id="src-path" class="search-input" type="text" placeholder="e.g. C:\Users\You\MyAgent\logs\*.jsonl" required>
+                </label>
+                <div class="form-actions">
+                  <button class="action-btn" type="submit">ADD WATCHER</button>
+                  <span id="src-feedback" class="form-feedback"></span>
+                </div>
+              </form>
             </div>
-            <form id="add-remote-form" class="source-form">
-              <div class="form-row-2">
-                <label class="form-field">
-                  <span>NAME</span>
-                  <input id="rem-name" class="search-input" type="text" placeholder="e.g. VPS Agent Log" required>
-                </label>
-                <label class="form-field">
-                  <span>AGENT TYPE</span>
-                  <select id="rem-agent" class="search-input">
-                    <option value="hermes">hermes</option>
-                    <option value="remote" selected>remote</option>
-                    <option value="claude">claude</option>
-                    <option value="codex">codex</option>
-                  </select>
-                </label>
-              </div>
-              <div class="form-row-2">
-                <label class="form-field">
-                  <span>SSH HOST / ALIAS</span>
-                  <input id="rem-host" class="search-input" type="text" placeholder="agent@vps.example.com" required>
-                </label>
-                <label class="form-field">
-                  <span>MODE</span>
-                  <select id="rem-mode" class="search-input">
-                    <option value="file" selected>file (tail -F)</option>
-                    <option value="journald">journald unit</option>
-                    <option value="forced">forced key command</option>
-                  </select>
-                </label>
-              </div>
-              <div class="form-row-2">
-                <label class="form-field">
-                  <span>REMOTE PATH / UNIT</span>
-                  <input id="rem-target" class="search-input" type="text" placeholder="~/.hermes/logs/agent.log">
-                </label>
-                <label class="form-field">
-                  <span>PORT (OPTIONAL)</span>
-                  <input id="rem-port" class="search-input" type="number" min="1" max="65535" placeholder="22">
-                </label>
-              </div>
-              <div class="pane-meta">Uses OS ssh.exe with BatchMode=yes · StrictHostKeyChecking=yes · ForwardAgent=no · ClearAllForwardings=yes</div>
-              <div class="form-actions">
-                <button class="action-btn" type="submit">ADD SSH WATCHER</button>
-                <span id="rem-feedback" class="form-feedback"></span>
-              </div>
-            </form>
-          </div>
-          <div class="panel-card">
-            <div class="pane-header">
-              <span>CUSTOM WATCHDOG TRIGGERS</span>
-              <span id="watch-rules-count" class="pane-meta">0</span>
+            <div id="src-tab-remote" class="src-tab-pane">
+              <form id="add-remote-form" class="source-form">
+                <div class="form-row-2">
+                  <label class="form-field">
+                    <span>NAME</span>
+                    <input id="rem-name" class="search-input" type="text" placeholder="e.g. VPS Agent Log" required>
+                  </label>
+                  <label class="form-field">
+                    <span>AGENT TYPE</span>
+                    <select id="rem-agent" class="search-input">
+                      <option value="hermes">hermes</option>
+                      <option value="remote" selected>remote</option>
+                      <option value="claude">claude</option>
+                      <option value="codex">codex</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-row-2">
+                  <label class="form-field">
+                    <span>SSH HOST / ALIAS</span>
+                    <input id="rem-host" class="search-input" type="text" placeholder="agent@vps.example.com" required>
+                  </label>
+                  <label class="form-field">
+                    <span>MODE</span>
+                    <select id="rem-mode" class="search-input">
+                      <option value="file" selected>file (tail -F)</option>
+                      <option value="journald">journald unit</option>
+                      <option value="forced">forced key command</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-row-2">
+                  <label class="form-field">
+                    <span>REMOTE PATH / UNIT</span>
+                    <input id="rem-target" class="search-input" type="text" placeholder="~/.hermes/logs/agent.log">
+                  </label>
+                  <label class="form-field">
+                    <span>PORT (OPTIONAL)</span>
+                    <input id="rem-port" class="search-input" type="number" min="1" max="65535" placeholder="22">
+                  </label>
+                </div>
+                <div class="pane-meta">Pull-only OS ssh.exe · BatchMode=yes · StrictHostKeyChecking=yes · ForwardAgent=no · 0 keys stored</div>
+                <div class="form-actions">
+                  <button id="btn-test-ssh" class="action-btn action-secondary" type="button">TEST SSH</button>
+                  <button class="action-btn" type="submit">ADD SSH WATCHER</button>
+                  <span id="rem-feedback" class="form-feedback"></span>
+                </div>
+              </form>
             </div>
-            <form id="add-watch-form" class="source-form">
-              <label class="form-field">
-                <span>RULE NAME</span>
-                <input id="wr-name" class="search-input" type="text" placeholder="e.g. Alert on git push" required>
-              </label>
-              <div class="form-row-2">
+            <div id="src-tab-rules" class="src-tab-pane">
+              <form id="add-watch-form" class="source-form">
                 <label class="form-field">
-                  <span>REGEX PATTERN</span>
-                  <input id="wr-pattern" class="search-input" type="text" placeholder="git\s+push" required>
+                  <span>RULE NAME</span>
+                  <input id="wr-name" class="search-input" type="text" placeholder="e.g. Alert on git push" required>
                 </label>
-                <label class="form-field">
-                  <span>SEVERITY</span>
-                  <select id="wr-sev" class="search-input">
-                    <option value="warn">WARN</option>
-                    <option value="high" selected>HIGH</option>
-                    <option value="critical">CRITICAL</option>
-                  </select>
-                </label>
-              </div>
-              <div class="form-actions">
-                <button class="action-btn" type="submit">ADD RULE</button>
-                <span id="wr-feedback" class="form-feedback"></span>
-              </div>
-            </form>
-            <div id="watch-rules-list" class="scroll-pad"></div>
+                <div class="form-row-2">
+                  <label class="form-field">
+                    <span>REGEX PATTERN</span>
+                    <input id="wr-pattern" class="search-input" type="text" placeholder="git\s+push" required>
+                  </label>
+                  <label class="form-field">
+                    <span>SEVERITY</span>
+                    <select id="wr-sev" class="search-input">
+                      <option value="warn">WARN</option>
+                      <option value="high" selected>HIGH</option>
+                      <option value="critical">CRITICAL</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-actions">
+                  <button class="action-btn" type="submit">ADD RULE</button>
+                  <span id="wr-feedback" class="form-feedback"></span>
+                </div>
+              </form>
+              <div id="watch-rules-list" class="scroll-pad"></div>
+            </div>
           </div>
         </div>
       </section>
