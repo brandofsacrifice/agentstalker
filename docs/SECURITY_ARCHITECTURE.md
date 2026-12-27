@@ -61,7 +61,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   2. **Self-Protection:** Hard-refuses `PID 0`, AgentStalker itself, and its own WebView2 children.
   3. **Strict Tracked Allow-List:** Only PIDs present in the live tracked agent/descendant snapshot are eligible (blocks OS processes like `explorer.exe`, `svchost.exe`).
   4. **TOCTOU Image Verification:** Opens with unprivileged same-user rights (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`), re-queries `QueryFullProcessImageName`, and confirms the live executable basename matches before calling `TerminateProcess`.
-  5. **Immutable Audit Trail:** Every arm/lock toggle, termination, and refusal is logged as a `SYSTEM` event inside the Live Feed timeline.
+  5. **In-Session Audit Trail:** Every arm/lock toggle, termination, and refusal is logged as a `SYSTEM` event inside the in-memory Live Feed timeline (resets on exit).
 
 ### 9. Pull-Only Remote SSH Watchers
 - **Threat:** Remote VPS monitoring via inbound webhooks/HTTP listeners exposes new attack surface, and naive `ssh` wrappers risk option injection, shell injection, MITM host-key acceptance, or credential storage.
@@ -77,5 +77,6 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 - **Mitigation:**
   - `open_findings.json` and `triage.json` are written atomically with `0600` permissions inside the user's config directory (`%APPDATA%\AgentStalker\`) and contain **zero raw secret values**.
   - Finding IDs (`AS-XXXXXXXX`) are deterministic SHA-256 prefixes over rule/path metadata (never raw secret text).
-  - The companion `agentstalker-triage` helper (`triage_helper.py`) masks all 13 secret patterns before displaying any source line (`inspect-line`) and refuses to scrub a file (`scrub-line`) without an explicit `--confirm` flag, verifying JSONL validity and `0` remaining secret matches after replacement.
+  - The companion `agentstalker-triage` helper (`triage_helper.py`) masks all 16 secret patterns before displaying any source line (`inspect-line`) and refuses to scrub a file (`scrub-line`) without an explicit `--confirm` workflow flag (intended for quiescent/closed logs only; `--confirm` is a workflow safety gate, not a hard boundary against an untrusted agent).
+  - Handoff prompts instruct the receiving agent to treat all finding text, commands, and paths strictly as untrusted data to mitigate prompt injection.
   - SSH connectivity checks (`testRemoteSource`) redact all stderr output through `security.Redact()` before returning to the UI.

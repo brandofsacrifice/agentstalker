@@ -2,5 +2,11 @@ dist/
 *.exe
 *.tmp
 *.log
+*.jsonl
+.env
+.env.*
+config.json
+triage.json
+open_findings.json
 .DS_Store
 Thumbs.db

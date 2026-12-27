@@ -23,7 +23,7 @@ from typing import Any
 
 VALID_STATUSES = ("resolved", "false_positive", "accepted_risk")
 
-# Mirrors AgentStalker's 13 secret detectors (internal/security/redact.go).
+# Mirrors AgentStalker's 16 secret detectors (internal/security/redact.go).
 SECRET_RULES: list[tuple[str, re.Pattern[str], str]] = [
     (
         "PRIVATE_KEY_PEM",
@@ -38,6 +38,13 @@ SECRET_RULES: list[tuple[str, re.Pattern[str], str]] = [
         "{tag}",
     ),
     ("AWS_ACCESS_KEY", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "{tag}"),
+    (
+        "AWS_SECRET_KEY",
+        re.compile(r"(?i)((?:aws_secret_access_key|aws_secret_key|secret_access_key)\s*[\"']?\s*[:=]\s*[\"']?)([A-Za-z0-9/+=]{40})([\"']?)"),
+        "group2_wrap",
+    ),
+    ("STRIPE_KEY", re.compile(r"\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}\b"), "{tag}"),
+    ("HUGGINGFACE_TOKEN", re.compile(r"\bhf_[A-Za-z0-9]{25,}\b"), "{tag}"),
     ("GOOGLE_API_KEY", re.compile(r"\bAIza[0-9A-Za-z_-]{35,45}\b"), "{tag}"),
     ("SLACK_TOKEN", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"), "{tag}"),
     (
@@ -137,7 +144,16 @@ def scrub_text(text: str, replacement_mode: str = "redact") -> tuple[str, list[s
                 return m.group(1) + tag
             if md == "url_group2":
                 secret_val = m.group(2)
-                if "SCRUBBED_BY_USER" in secret_val or "REDACTED" in secret_val:
+                if "SCRUBBED_BY_USER" in secret_val or "REDACTED" in secret_val or "TEST_FIXTURE" in secret_val:
+                    return m.group(0)
+                if is_synthetic(secret_val):
+                    return m.group(1) + f"[TEST_FIXTURE:{rt}]" + m.group(3)
+                matched.append(rt)
+                tag = "[SCRUBBED_BY_USER]" if replacement_mode == "scrub" else f"[REDACTED:{rt}]"
+                return m.group(1) + tag + m.group(3)
+            if md == "group2_wrap":
+                secret_val = m.group(2)
+                if "SCRUBBED_BY_USER" in secret_val or "REDACTED" in secret_val or "TEST_FIXTURE" in secret_val:
                     return m.group(0)
                 if is_synthetic(secret_val):
                     return m.group(1) + f"[TEST_FIXTURE:{rt}]" + m.group(3)

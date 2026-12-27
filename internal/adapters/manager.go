@@ -71,6 +71,8 @@ func (m *Manager) Ingest(ev model.Event) {
 		return res.Text
 	}
 
+	ev.SessionTitle = scrub(ev.SessionTitle)
+	ev.Workspace = scrub(ev.Workspace)
 	ev.Title = scrub(ev.Title)
 	ev.Command = scrub(ev.Command)
 	ev.ArgsJSON = scrub(ev.ArgsJSON)

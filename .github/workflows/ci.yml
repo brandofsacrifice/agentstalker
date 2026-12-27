@@ -10,8 +10,8 @@ jobs:
     steps:
       - name: Disable CRLF conversion for gofmt
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Format Check
@@ -19,6 +19,25 @@ jobs:
           $unfmt = gofmt -l .
           if ($unfmt) {
             Write-Error "Unformatted Go files:`n$unfmt"
+            exit 1
+          }
+      - name: Static Security Checks
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          $xss = Select-String -Path 'internal/ui/assets/app.js' -Pattern 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function'
+          if ($xss) {
+            Write-Error "Unsafe DOM sink found:`n$($xss -join "`n")"
+            exit 1
+          }
+          $lst = Select-String -Path 'cmd/*/*.go','internal/*/*.go' -Pattern 'ListenAndServe|net\.Listen\('
+          if ($lst) {
+            Write-Error "Forbidden listener call found:`n$($lst -join "`n")"
+            exit 1
+          }
+          $wl = go list -deps ./cmd/agentstalker | Select-String -Pattern 'go-winloader'
+          if ($wl) {
+            Write-Error "Forbidden go-winloader dependency linked:`n$($wl -join "`n")"
             exit 1
           }
       - name: Vet

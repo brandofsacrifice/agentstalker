@@ -5,9 +5,9 @@
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-60a5fa.svg)
 ![Ports: 0 Listening](https://img.shields.io/badge/ports-0%20listening-10b981.svg)
 
-**Zero-token, pure-Go surveillance HUD for your local and remote AI agents.**
+**A Windows 10/11 native desktop app to monitor your local and remote AI agents in one window — zero listening ports, zero LLM tokens, and no Electron / Node / Python bloat.**
 
-Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, **Remote SSH (Hermes, systemd, VPS agents)**, and custom agents — in a single native desktop window with **0 open TCP/UDP ports**, **0 LLM tokens spent**, and **no Electron / Node / Python bloat**.
+Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, **Remote SSH (Hermes, systemd, VPS agents)**, and custom agents.
 
 > **Centralized way to monitor all your agents and mitigate risk effectively and safely.**
 
@@ -47,7 +47,7 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 flowchart LR
   L["Local Logs & SQLite (O_RDONLY)"] --> I["Manager.Ingest"]
   R["Remote VPS (Pull-Only OS ssh)"] --> I
-  I --> RED["security.Redact (13 Detectors)"]
+  I --> RED["security.Redact (16 Detectors)"]
   RED --> RUL["security.EvaluateRules (0 Tokens)"]
   RUL --> S["50k Ring Buffer & Triage Store"]
   S <-->|"Native COM WebMessage (0 Ports)"| UI["Offline WebView2 HUD (SHA-256 CSP)"]
@@ -75,9 +75,10 @@ flowchart LR
 Requires **Go 1.27+** on Windows 10/11 (Edge WebView2 Runtime is preinstalled on Windows 11).
 
 ```powershell
-# Run unit tests & static checks
-CGO_ENABLED=0 go vet ./...
-CGO_ENABLED=0 go test -v ./...
+# Run unit tests & static checks (PowerShell)
+$env:CGO_ENABLED = '0'
+go vet ./...
+go test -v ./...
 
 # Build stripped single-binary native GUI app
 .\build.ps1
@@ -126,7 +127,7 @@ An interactive visual map of how your agents connect to your machine, remote ser
 A lightweight Task Manager scoped strictly to AI agent processes (zero PowerShell/shell spawning).
 - **Per-Agent Resource Deck:** Cards grouped by agent family (`Antigravity`, `Codex`, `Claude Code`, `GrokBot`, etc.) showing live CPU %, RAM, peak RAM, thread count, and 60-second dual-trace sparklines. Click a card to filter the process tree.
 - **Command Frequency Ledger:** Deduplicated shell commands sorted by frequency — click any row to filter Live Feed to that command.
-- **Opt-In Kill Gate:** Starts **`LOCKED · READ-ONLY`** on every launch. If you want to stop a stuck user-owned agent process, toggle to arm (session-only, never saved, no Admin/UAC), click `KILL`, verify the executable path in the confirmation modal, and confirm — every action is recorded in the Live Feed audit trail.
+- **Opt-In Kill Gate:** Starts **`LOCKED · READ-ONLY`** on every launch. If you want to stop a stuck user-owned agent process, toggle to arm (session-only, never saved, no Admin/UAC), click `KILL`, verify the executable path in the confirmation modal, and confirm — every action is recorded in the in-session Live Feed audit trail.
 
 ### 4. Security Matrix (SOC Triage Inbox)
 Turns noisy security flags into a clear, actionable inbox you can actually work down to **Inbox Zero**.
@@ -146,7 +147,7 @@ Live health telemetry (`watching` / `idle` / `error`, files tracked, bytes read,
 ### Headless Triage CLI Bridge
 ```powershell
 .\dist\agentstalker.exe --triage-list
-.\dist\agentstalker.exe --triage-resolve AS-1234ABCD --status accepted_risk --note "Reviewed local command"
+.\dist\agentstalker.exe --triage-resolve AS-1234ABCD --triage-status accepted_risk --triage-note "Reviewed local command"
 .\dist\agentstalker.exe --triage-reopen AS-1234ABCD
 ```
 

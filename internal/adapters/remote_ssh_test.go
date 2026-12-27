@@ -65,8 +65,8 @@ func TestParseRemoteLineFormatsAndRedaction(t *testing.T) {
 		Target:    "~/.agent/logs/agent.log",
 	}
 
-	// 1. Python/Hermes housekeeping log -> KindSystem
-	evSys, ok := ParseRemoteLine(src, 1, "2026-12-27 13:08:31,101 INFO hermes_cli.mem_trim: memory trim: reason=housekeeping")
+	// 1. Python structured housekeeping log -> KindSystem
+	evSys, ok := ParseRemoteLine(src, 1, "2026-12-27 13:08:31,101 INFO agent_cli.mem_trim: memory trim: reason=housekeeping")
 	if !ok || evSys.Kind != model.KindSystem || evSys.SourceLine != 1 {
 		t.Fatalf("expected housekeeping KindSystem, got %+v ok=%v", evSys, ok)
 	}
@@ -132,5 +132,24 @@ func TestBuildSSHTestArgsAndRedaction(t *testing.T) {
 	bad.Host = "-oProxyCommand=id"
 	if _, err := BuildSSHTestArgs(bad); err == nil {
 		t.Fatalf("expected BuildSSHTestArgs to reject option injection")
+	}
+}
+
+func TestRemoteSSHReconnectDedup(t *testing.T) {
+	ad := NewRemoteSSHAdapter(config.RemoteSource{ID: "remote-dedup"}, nil, nil, nil)
+	if ad.shouldSkipReplay("line-a", false) {
+		t.Fatalf("initial line-a must not be skipped")
+	}
+	if ad.shouldSkipReplay("line-b", false) {
+		t.Fatalf("initial line-b must not be skipped")
+	}
+	if !ad.shouldSkipReplay("line-a", true) {
+		t.Fatalf("replayed line-a must be skipped on reconnect")
+	}
+	if !ad.shouldSkipReplay("line-b", true) {
+		t.Fatalf("replayed line-b must be skipped on reconnect")
+	}
+	if ad.shouldSkipReplay("line-c", true) {
+		t.Fatalf("new line-c must not be skipped on reconnect")
 	}
 }

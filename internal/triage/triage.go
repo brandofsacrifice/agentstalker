@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -104,6 +105,15 @@ func Load(path string) (*Manager, error) {
 	if err := m.loadFromDiskLocked(); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return m, nil
+		}
+		var synErr *json.SyntaxError
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &synErr) || errors.As(err, &typeErr) {
+			backup := path + ".corrupt." + time.Now().UTC().Format("20060102-150405")
+			if rErr := os.Rename(path, backup); rErr == nil {
+				return m, fmt.Errorf("corrupt triage file backed up to %s: %w", backup, err)
+			}
+			return m, fmt.Errorf("corrupt triage file (%s): %w", path, err)
 		}
 		return m, err
 	}

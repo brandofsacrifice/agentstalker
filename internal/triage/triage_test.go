@@ -3,6 +3,7 @@ package triage
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,5 +98,31 @@ func TestResolveReopenAndReloadIfChanged(t *testing.T) {
 	}
 	if _, err := os.Stat(snapPath); err != nil {
 		t.Fatalf("expected snapshot file on disk: %v", err)
+	}
+}
+
+func TestLoadCorruptBacksUpFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "triage.json")
+	if err := os.WriteFile(path, []byte("{corrupt json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr, err := Load(path)
+	if err == nil {
+		t.Fatalf("expected error loading corrupt triage.json")
+	}
+	if !strings.Contains(err.Error(), "backed up") {
+		t.Fatalf("expected backup warning in error, got: %v", err)
+	}
+	if mgr == nil || len(mgr.List()) != 0 {
+		t.Fatalf("expected empty usable manager after backup")
+	}
+	matches, _ := filepath.Glob(path + ".corrupt.*")
+	if len(matches) != 1 {
+		t.Fatalf("expected 1 corrupt backup file, got %v", matches)
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("expected original corrupt file moved to backup")
 	}
 }

@@ -161,6 +161,8 @@ func (s *Store) Close() {
 
 // UpsertSession creates or updates metadata for an agent session.
 func (s *Store) UpsertSession(in model.AgentSession) {
+	in.Title = security.Redact(in.Title).Text
+	in.Workspace = security.Redact(in.Workspace).Text
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, ok := s.sessions[in.ID]

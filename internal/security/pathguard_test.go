@@ -3,6 +3,7 @@ package security
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -105,5 +106,38 @@ func TestReadNumberedLinesFromRotationAndInitialTail(t *testing.T) {
 	}
 	if len(rotLines) != 2 || rotLines[0].Line != 1 || rotLines[1].Line != 2 || rotLast != 2 {
 		t.Fatalf("unexpected rotated lines: %+v last=%d", rotLines, rotLast)
+	}
+}
+
+func TestReadNumberedLinesFromOverMaxLineBytes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "long.log")
+	longLine := strings.Repeat("a", MaxLineBytes+8192)
+	content := longLine + "\nafter-long-line\n"
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	lines, off, lastLine, rot, err := ReadNumberedLinesFrom(p, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rot {
+		t.Fatalf("unexpected rotation")
+	}
+	if off != int64(len(content)) {
+		t.Fatalf("expected offset=%d (exact EOF), got %d", len(content), off)
+	}
+	if len(lines) != 2 || lines[1].Line != 2 || lines[1].Text != "after-long-line" || lastLine != 2 {
+		t.Fatalf("expected line 2 'after-long-line' with lastLine=2, got %d lines (lastLine=%d, line1=%+v)", len(lines), lastLine, lines[len(lines)-1])
+	}
+
+	// Second read from returned offset must return 0 lines (no offset drift / replay).
+	more, off2, lastLine2, _, err := ReadNumberedLinesFrom(p, off, lastLine, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(more) != 0 || off2 != off || lastLine2 != lastLine {
+		t.Fatalf("expected 0 lines on second read, got %d (off2=%d lastLine2=%d)", len(more), off2, lastLine2)
 	}
 }

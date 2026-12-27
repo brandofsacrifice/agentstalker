@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,22 +36,26 @@ type RemoteSSHAdapter struct {
 	upsert UpsertSessionFunc
 	status StatusFunc
 
-	mu        sync.Mutex
-	state     string
-	bytes     int64
-	events    int64
-	lineCount int
-	lastErr   string
+	mu           sync.Mutex
+	state        string
+	bytes        int64
+	events       int64
+	lineCount    int
+	lastErr      string
+	hasConnected bool
+	recentHashes [][32]byte
+	seenHashes   map[[32]byte]int
 }
 
 // NewRemoteSSHAdapter builds a pull-only RemoteSSHAdapter for src.
 func NewRemoteSSHAdapter(src config.RemoteSource, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *RemoteSSHAdapter {
 	return &RemoteSSHAdapter{
-		src:    src,
-		emit:   emit,
-		upsert: upsert,
-		status: status,
-		state:  "idle",
+		src:        src,
+		emit:       emit,
+		upsert:     upsert,
+		status:     status,
+		state:      "idle",
+		seenHashes: make(map[[32]byte]int),
 	}
 }
 
@@ -126,6 +131,10 @@ func BuildSSHTestArgs(src config.RemoteSource) ([]string, error) {
 		return nil, err
 	}
 
+	connectTimeout := "6"
+	if mode == "forced" {
+		connectTimeout = "4"
+	}
 	args := []string{
 		"-T",
 		"-n",
@@ -135,7 +144,7 @@ func BuildSSHTestArgs(src config.RemoteSource) ([]string, error) {
 		"-o", "ForwardX11=no",
 		"-o", "ClearAllForwardings=yes",
 		"-o", "PermitLocalCommand=no",
-		"-o", "ConnectTimeout=6",
+		"-o", "ConnectTimeout=" + connectTimeout,
 	}
 	if src.Port > 0 {
 		args = append(args, "-p", strconv.Itoa(src.Port))
@@ -171,27 +180,46 @@ func TestSSHConnection(ctx context.Context, src config.RemoteSource) (string, er
 	}
 
 	if src.Mode == "forced" {
-		fctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		fctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(fctx, sshBin, args...)
 		hideCmdWindow(cmd)
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return "", errors.New(security.Redact(err.Error()).Text)
+		}
 		var stderrBuf bytes.Buffer
 		cmd.Stderr = &limitedWriter{buf: &stderrBuf, limit: 1024}
 		if err := cmd.Start(); err != nil {
 			return "", errors.New(security.Redact(err.Error()).Text)
 		}
+		gotByte := make(chan bool, 1)
+		go func() {
+			var b [1]byte
+			n, _ := stdout.Read(b[:])
+			if n > 0 {
+				gotByte <- true
+				cancel()
+				return
+			}
+			gotByte <- false
+		}()
+		received := <-gotByte
 		waitErr := cmd.Wait()
-		if fctx.Err() == context.DeadlineExceeded {
+		if received {
 			return "Forced-command SSH stream connected successfully.", nil
 		}
-		if waitErr != nil {
-			msg := strings.TrimSpace(stderrBuf.String())
-			if msg == "" {
-				msg = waitErr.Error()
-			}
-			return "", errors.New(security.Redact(msg).Text)
+		if waitErr == nil {
+			return "Forced-command SSH handshake succeeded.", nil
 		}
-		return "Forced-command SSH handshake succeeded.", nil
+		if fctx.Err() == context.DeadlineExceeded {
+			return "", errors.New("SSH connection timed out before receiving stream output; verify host reachability and forced-command key")
+		}
+		msg := strings.TrimSpace(stderrBuf.String())
+		if msg == "" {
+			msg = waitErr.Error()
+		}
+		return "", errors.New(security.Redact(msg).Text)
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, 6*time.Second)
@@ -298,7 +326,13 @@ func (r *RemoteSSHAdapter) streamOnce(ctx context.Context) error {
 	r.mu.Lock()
 	r.state = "watching"
 	r.lastErr = ""
+	isReconnect := r.hasConnected
+	r.hasConnected = true
 	r.mu.Unlock()
+	dedupWindow := 0
+	if isReconnect {
+		dedupWindow = 150
+	}
 	r.upsert(model.AgentSession{
 		ID:           r.src.ID,
 		AgentType:    r.src.AgentType,
@@ -323,6 +357,18 @@ func (r *RemoteSSHAdapter) streamOnce(ctx context.Context) error {
 			if trimmed != "" {
 				if truncated {
 					trimmed += " [line truncated]"
+				}
+				if r.shouldSkipReplay(trimmed, dedupWindow > 0) {
+					if dedupWindow > 0 {
+						dedupWindow--
+					}
+					if readErr != nil {
+						break
+					}
+					continue
+				}
+				if dedupWindow > 0 {
+					dedupWindow--
 				}
 				if ev, ok := ParseRemoteLine(r.src, lineNo, trimmed); ok {
 					r.emit(ev)
@@ -353,6 +399,32 @@ func (r *RemoteSSHAdapter) streamOnce(ctx context.Context) error {
 		return waitErr
 	}
 	return nil
+}
+
+// shouldSkipReplay skips lines already seen during a reconnect replay window
+// and records new line hashes in a bounded 256-entry ring.
+func (r *RemoteSSHAdapter) shouldSkipReplay(line string, checkDedup bool) bool {
+	sum := sha256.Sum256([]byte(line))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.seenHashes == nil {
+		r.seenHashes = make(map[[32]byte]int)
+	}
+	if checkDedup && r.seenHashes[sum] > 0 {
+		return true
+	}
+	r.recentHashes = append(r.recentHashes, sum)
+	r.seenHashes[sum]++
+	if len(r.recentHashes) > 256 {
+		old := r.recentHashes[0]
+		r.recentHashes = r.recentHashes[1:]
+		if r.seenHashes[old] <= 1 {
+			delete(r.seenHashes, old)
+		} else {
+			r.seenHashes[old]--
+		}
+	}
+	return false
 }
 
 func readBoundedSSHLine(r *bufio.Reader, limit int) (data []byte, truncated bool, err error) {

@@ -91,14 +91,18 @@ func ReadNumberedLinesFrom(path string, offset int64, lastLine int, initialTail 
 	curOffset := offset
 	curLine := lastLine
 	for {
-		raw, truncated, readErr := readBoundedLine(reader, MaxLineBytes)
-		if len(raw) > 0 {
-			hasNewline := raw[len(raw)-1] == '\n'
+		raw, consumed, truncated, readErr := readBoundedLine(reader, MaxLineBytes)
+		if consumed > 0 {
+			hasNewline := len(raw) > 0 && raw[len(raw)-1] == '\n'
+			if truncated && consumed > int64(len(raw)) {
+				// Even if truncated, check whether the last drained byte completed a line.
+				hasNewline = readErr == nil
+			}
 			if !hasNewline && readErr == io.EOF && !truncated {
 				// Incomplete line still being written; leave curOffset and curLine before it.
 				break
 			}
-			curOffset += int64(len(raw))
+			curOffset += consumed
 			if hasNewline {
 				curLine++
 			}
@@ -155,11 +159,12 @@ func countNewlinesUpTo(f *os.File, limit int64) (int, error) {
 	return count, nil
 }
 
-func readBoundedLine(r *bufio.Reader, limit int) (data []byte, truncated bool, err error) {
+func readBoundedLine(r *bufio.Reader, limit int) (data []byte, consumed int64, truncated bool, err error) {
 	var buf bytes.Buffer
 	for {
 		frag, readErr := r.ReadSlice('\n')
 		if len(frag) > 0 {
+			consumed += int64(len(frag))
 			if buf.Len() < limit {
 				remain := limit - buf.Len()
 				if len(frag) > remain {
@@ -173,7 +178,7 @@ func readBoundedLine(r *bufio.Reader, limit int) (data []byte, truncated bool, e
 			}
 		}
 		if readErr != bufio.ErrBufferFull {
-			return buf.Bytes(), truncated, readErr
+			return buf.Bytes(), consumed, truncated, readErr
 		}
 	}
 }

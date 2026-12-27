@@ -496,6 +496,7 @@ func rawMessageToText(raw json.RawMessage) string {
 }
 
 func clipLine(s string, max int) string {
+	s = security.Redact(s).Text
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r", " "), "\n", " ")
 	s = strings.TrimSpace(strings.Join(strings.Fields(s), " "))
 	if len(s) > max {

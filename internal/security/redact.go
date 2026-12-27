@@ -15,6 +15,9 @@ var detectorCatalog = []model.DetectorInfo{
 	{Type: "OPENAI_KEY", Label: "OpenAI API Key", Description: "Matches sk-... and sk-proj-... secret keys"},
 	{Type: "GITHUB_TOKEN", Label: "GitHub Token", Description: "Matches ghp_/gho_/ghu_/ghs_/ghr_ and github_pat_ tokens"},
 	{Type: "AWS_ACCESS_KEY", Label: "AWS Access Key ID", Description: "Matches AKIA/ASIA 20-character IAM key prefixes"},
+	{Type: "AWS_SECRET_KEY", Label: "AWS Secret Access Key", Description: "Matches aws_secret_access_key 40-char secret values"},
+	{Type: "STRIPE_KEY", Label: "Stripe API Key", Description: "Matches sk_live_/rk_live_/sk_test_/rk_test_ API keys"},
+	{Type: "HUGGINGFACE_TOKEN", Label: "Hugging Face Token", Description: "Matches hf_... Hugging Face access tokens"},
 	{Type: "GOOGLE_API_KEY", Label: "Google API Key", Description: "Matches AIza... Google Cloud/AI keys"},
 	{Type: "SLACK_TOKEN", Label: "Slack Token", Description: "Matches xoxb-/xoxp-/xoxa- workspace tokens"},
 	{Type: "DISCORD_TOKEN", Label: "Discord Bot Token", Description: "Matches 3-segment base64 Discord bot tokens"},
@@ -79,6 +82,21 @@ var redactRules = []redactRule{
 		Type:    "AWS_ACCESS_KEY",
 		Pattern: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`),
 		Simple:  "[REDACTED:AWS_ACCESS_KEY]",
+	},
+	{
+		Type:    "AWS_SECRET_KEY",
+		Pattern: regexp.MustCompile(`(?i)((?:aws_secret_access_key|aws_secret_key|secret_access_key)\s*["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})(["']?)`),
+		Simple:  "${1}[REDACTED:AWS_SECRET_KEY]${3}",
+	},
+	{
+		Type:    "STRIPE_KEY",
+		Pattern: regexp.MustCompile(`\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}\b`),
+		Simple:  "[REDACTED:STRIPE_KEY]",
+	},
+	{
+		Type:    "HUGGINGFACE_TOKEN",
+		Pattern: regexp.MustCompile(`\bhf_[A-Za-z0-9]{25,}\b`),
+		Simple:  "[REDACTED:HUGGINGFACE_TOKEN]",
 	},
 	{
 		Type:    "GOOGLE_API_KEY",
@@ -146,10 +164,17 @@ func Redact(input string) RedactResult {
 		}
 		text = rule.Pattern.ReplaceAllStringFunc(text, func(m string) string {
 			syn := isSyntheticFixture(m)
-			if rule.Type == "BEARER_HEADER" || rule.Type == "URL_CREDENTIALS" {
+			if rule.Type == "BEARER_HEADER" || rule.Type == "URL_CREDENTIALS" || rule.Type == "AWS_SECRET_KEY" {
 				sub := rule.Pattern.FindStringSubmatch(m)
 				if len(sub) >= 3 {
-					syn = isSyntheticFixture(sub[2])
+					val := sub[2]
+					upperVal := strings.ToUpper(val)
+					if strings.Contains(upperVal, "REDACTED") ||
+						strings.Contains(upperVal, "TEST_FIXTURE") ||
+						strings.Contains(upperVal, "SCRUBBED_BY_USER") {
+						return m
+					}
+					syn = isSyntheticFixture(val)
 					tag := "[REDACTED:" + rule.Type + "]"
 					if syn {
 						tag = "[TEST_FIXTURE:" + rule.Type + "]"
@@ -158,7 +183,7 @@ func Redact(input string) RedactResult {
 						realCount++
 						seen[rule.Type] = struct{}{}
 					}
-					if rule.Type == "URL_CREDENTIALS" && len(sub) >= 4 {
+					if (rule.Type == "URL_CREDENTIALS" || rule.Type == "AWS_SECRET_KEY") && len(sub) >= 4 {
 						return sub[1] + tag + sub[3]
 					}
 					return sub[1] + tag

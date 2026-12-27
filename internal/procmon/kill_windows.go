@@ -40,7 +40,7 @@ func (m *Monitor) IsArmed() bool {
 //  3. Strict allow-list: PID must exist in the latest tracked local agent/child snapshot.
 //  4. TOCTOU name verification: re-queries the live image path before calling TerminateProcess
 //     with unprivileged same-user rights ONLY (zero Admin / zero UAC / zero shell).
-//  5. Caller emits an immutable SYSTEM audit event for both successes and refusals.
+//  5. Caller emits an in-session SYSTEM audit event for both successes and refusals.
 func (m *Monitor) TerminateTrackedProcess(pid uint32, expectedName string) (TerminateResult, error) {
 	m.mu.Lock()
 	armed := m.armed

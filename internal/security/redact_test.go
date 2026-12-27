@@ -37,6 +37,24 @@ func TestRedactSecrets(t *testing.T) {
 			mustHide: "AKIAZ9XK7MP2QR4VT8NL",
 		},
 		{
+			name:     "aws secret key",
+			input:    "aws_secret_access_key=" + "wJalrXUtnFEMI" + "/K7MDENG/bPxRfiCYz9XK7MP2QR",
+			wantType: "AWS_SECRET_KEY",
+			mustHide: "wJalrXUtnFEMI/K7MDENG",
+		},
+		{
+			name:     "stripe live key",
+			input:    "STRIPE_KEY=" + "sk" + "_live_" + "Q7mK9xR2vL4nP8wT1yC6jH3fB5dS0aZ2",
+			wantType: "STRIPE_KEY",
+			mustHide: "Q7mK9xR2vL4nP8wT",
+		},
+		{
+			name:     "huggingface token",
+			input:    "HF_TOKEN=" + "hf" + "_" + "Q7mK9xR2vL4nP8wT1yC6jH3fB5dS0aZ2eG",
+			wantType: "HUGGINGFACE_TOKEN",
+			mustHide: "Q7mK9xR2vL4nP8wT",
+		},
+		{
 			name:     "google api key",
 			input:    "gkey=AIzaSyB9xK7mP2qR4vT8nL1wY6cH3jF5bD0sA2eG7",
 			wantType: "GOOGLE_API_KEY",
@@ -110,5 +128,16 @@ func TestRedactNoFalsePositivesAndFixtures(t *testing.T) {
 	fres := Redact(fix)
 	if fres.Count != 0 || !fres.Synthetic {
 		t.Fatalf("expected synthetic fixture classification (count=0, synthetic=true), got count=%d synthetic=%v text=%s", fres.Count, fres.Synthetic, fres.Text)
+	}
+}
+
+func TestRedactIdempotent(t *testing.T) {
+	first := Redact("postgres://admin:Q9xK7mP2rT8!@db.local:5432/app Authorization: Bearer Q7mK9xR2vL4nP8wT1yC6jH3fB aws_secret_access_key=" + "wJalrXUtnFEMI" + "/K7MDENG/bPxRfiCYz9XK7MP2QR")
+	if first.Count != 3 {
+		t.Fatalf("expected 3 hits on first pass, got %d (%v)", first.Count, first.Types)
+	}
+	second := Redact(first.Text)
+	if second.Count != 0 || second.Synthetic {
+		t.Fatalf("expected 0 hits on second pass (idempotent), got count=%d syn=%v text=%s", second.Count, second.Synthetic, second.Text)
 	}
 }

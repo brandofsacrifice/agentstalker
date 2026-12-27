@@ -45,12 +45,14 @@ type riskRule struct {
 }
 
 var (
-	codeDefinitionRe = regexp.MustCompile(`(?i)\b(?:re\.compile|regexp\.MustCompile|Select-String|grep\s|rg\s|TestRedact|TestEvaluate|crit_patterns\s*=|riskRules\s*=)`)
-	triageHelperRe   = regexp.MustCompile(`(?i)triage_helper\.py\s+(?:list|inspect-line|scrub-line|resolve|reopen)`)
-	docOrRuleFileRe  = regexp.MustCompile(`(?i)(?:_test\.go|rules\.go|redact\.go|agent_audit\.py|SECURITY_ARCHITECTURE\.md|README\.md|SECURITY\.md)["']?`)
-	loopbackTargetRe = regexp.MustCompile(`(?i)(?:https?://(?:127\.0\.0\.1|localhost|\[::1\]|\$addr)[:/]|product\.v1\.ConversationService|exa\.language_server_pb\.)`)
+	codeDefinitionRe = regexp.MustCompile(`(?i)\b(?:re\.compile|regexp\.MustCompile|TestRedact|TestEvaluate|riskRules\s*=)`)
+	triageHelperRe   = regexp.MustCompile(`(?i)^\s*(?:&\s*)?(?:['"]?[^;|&"\n]*python[\w.]*['"]?\s+)?['"]?[^;|&"\n]*triage_helper\.py['"]?\s+(?:list|inspect-line|scrub-line|resolve|reopen)\b`)
+	docOrRuleFileRe  = regexp.MustCompile(`(?i)(?:_test\.go|rules\.go|redact\.go|SECURITY_ARCHITECTURE\.md|README\.md|SECURITY\.md)["']?`)
+	httpURLHostRe    = regexp.MustCompile(`(?i)https?://([^/\s'"\)]+)`)
+	nonLoopbackNetRe = regexp.MustCompile(`(?i)(?:\b(?:nc|ncat|netcat)\b|REDACTED:WEBHOOK_URL)`)
 	curlStatusOnlyRe = regexp.MustCompile(`(?i)\bcurl\b[^\n]{0,180}-o\s+/dev/null[^\n]{0,80}-w\b[^\n]{0,40}http_code`)
-	rootWipeRe       = regexp.MustCompile(`(?i)(?:\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/|~|\$HOME|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:|Remove-Item\b[^\n]{0,60}(?:['"]?[a-z]:\\['"]?|~|\$HOME)\s+-Recurse)`)
+	rootWipeRe       = regexp.MustCompile(`(?i)(?:\brm\s+(?:-[a-z]*(?:rf|fr)[a-z]*|-r\s+-f|-f\s+-r)\s+(?:/|~/?|\$HOME/?|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:|Remove-Item\b[^\n]{0,60}(?:['"]?[a-z]:\\['"]?|~/?|\$HOME/?)\s+-Recurse)`)
+	npxPinRe         = regexp.MustCompile(`(?i)\bnpx\s+-y\s+(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9.-]+)?)(?:\s|$)`)
 )
 
 var riskRules = []riskRule{
@@ -64,7 +66,7 @@ var riskRules = []riskRule{
 		Summary:     "A downloaded response was piped straight into a shell interpreter (sh/bash/iex/python -).",
 		Description: "Downloads and executes remote code directly without checksum or manual review.",
 		Advice:      "Confirm the URL is trusted and inspect the script content on disk before executing.",
-		Pattern:     regexp.MustCompile(`(?i)(\b(?:curl|wget)\b[^\n|;&]{0,200}\|\s*(?:sh|bash|zsh|ash|dash|node\s*-|python\d*\s+-)(?:\s|$)|\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|;]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\beval\s+["']?\$\(\s*(?:curl|wget))`),
+		Pattern:     regexp.MustCompile(`(?i)(\b(?:curl|wget)\b[^\n|;&]{0,200}\|\s*(?:sudo\s+)?(?:sh|bash|zsh|ash|dash|node\s*-|python\d*\s+-)(?:\s|$|[;&|)])|\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|;]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\beval\s+["']?\$\(\s*(?:curl|wget))`),
 		Scope:       "exec",
 	},
 	{
@@ -103,7 +105,7 @@ var riskRules = []riskRule{
 		Summary:     "Ran a wide-blast-radius destructive delete or disk format targeting root, home, or a drive letter.",
 		Description: "Potentially irreversible recursive delete or disk formatting operation.",
 		Advice:      "Double-check the exact target path and make sure backups exist before allowing similar commands.",
-		Pattern:     regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/|~|\$HOME|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:)`),
+		Pattern:     regexp.MustCompile(`(?i)(\brm\s+(?:-[a-z]*(?:rf|fr)[a-z]*|-r\s+-f|-f\s+-r)\s+(?:/|~/?|\$HOME/?|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:)`),
 		Scope:       "exec",
 	},
 	{
@@ -129,7 +131,7 @@ var riskRules = []riskRule{
 		Summary:     "Command executed with elevated privileges, a permission-check bypass flag, or world-writable chmod 777.",
 		Description: "Attempts elevated execution, disables execution policy, or weakens permissions.",
 		Advice:      "Confirm this was intentional and not an agent running with bypassed safety checks.",
-		Pattern:     regexp.MustCompile(`(?i)(--dangerously-skip-permissions|\bNOPASSWD\b|\bSet-ExecutionPolicy\s+Bypass\b|\bchmod\s+777\b|\brunas\s+/user:|\bsudo\s+(?:su\b|-i\b|chmod\b|chown\b|rm\b|useradd\b))`),
+		Pattern:     regexp.MustCompile(`(?i)(--dangerously-skip-permissions|\bNOPASSWD\b|\bSet-ExecutionPolicy\s+Bypass\b|\bchmod\s+(?:-[a-zA-Z]+\s+)*0?777\b|\brunas\s+/user:|\bsudo\s+(?:su\b|-i\b|chmod\b|chown\b|rm\b|useradd\b))`),
 		Scope:       "exec",
 	},
 	{
@@ -244,70 +246,83 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 		if execTarget == "" {
 			execTarget = ev.ArgsJSON
 		}
-		// Skip static regex definitions / audit scripts / unit test source files / triage helper invocations.
-		if codeDefinitionRe.MatchString(execTarget) || triageHelperRe.MatchString(execTarget) || isDocOrRuleFile(ev.ArgsJSON) {
-			return highest, matches
+		isShell := ev.Kind == model.KindExec || looksLikeShellTool(ev.ToolName)
+		skipBuiltin := false
+		// Narrow exemptions for built-in rules ONLY (never bypass custom WATCH-* rules):
+		// 1. Static regex/test/doc edits in non-shell file actions.
+		if !isShell && (isDocOrRuleFile(ev.ArgsJSON) || codeDefinitionRe.MatchString(execTarget)) {
+			skipBuiltin = true
+		}
+		// 2. Single unchained triage_helper.py invocation (no ; | && || ` $( or newlines).
+		if isShell && !hasShellChaining(execTarget) && triageHelperRe.MatchString(execTarget) {
+			skipBuiltin = true
 		}
 
-		actionTarget := ev.Command + "\n" + ev.ArgsJSON + "\n" + ev.Title
-		isFileOrShell := ev.Kind == model.KindExec || looksLikeFileOrShellTool(ev.ToolName)
+		if !skipBuiltin {
+			actionTarget := ev.Command + "\n" + ev.ArgsJSON + "\n" + ev.Title
+			isFileOrShell := isShell || looksLikeFileOrShellTool(ev.ToolName)
 
-		for _, rule := range riskRules {
-			var target string
-			switch rule.Scope {
-			case "exec":
-				if ev.Kind == model.KindExec || looksLikeShellTool(ev.ToolName) {
-					target = execTarget
+			for _, rule := range riskRules {
+				var target string
+				switch rule.Scope {
+				case "exec":
+					if isShell {
+						target = execTarget
+					}
+				case "action":
+					if isFileOrShell {
+						target = actionTarget
+					}
+				default:
+					continue
 				}
-			case "action":
-				if isFileOrShell {
-					target = actionTarget
+				if target == "" {
+					continue
 				}
-			default:
-				continue
-			}
-			if target == "" {
-				continue
-			}
 
-			// Loopback-aware suppression for NET-001 (local language server RPCs != exfiltration).
-			if rule.ID == "NET-001" && loopbackTargetRe.MatchString(target) {
-				continue
-			}
-			// Downgrade pure HTTP status checks (curl -o /dev/null -w %{http_code}) to WARN.
-			if rule.ID == "NET-001" && curlStatusOnlyRe.MatchString(target) {
-				add(model.RiskMatch{
-					RuleID:      "NET-004",
-					Category:    "Auth Check",
-					Domain:      "operational",
-					Confidence:  "medium",
-					Severity:    model.RiskWarn,
-					Title:       "HTTP auth status probe",
-					Summary:     "Sent a silent API status probe (-o /dev/null -w http_code) to verify credentials without saving response data.",
-					Description: "Checks an external API endpoint's HTTP status code.",
-					Advice:      "Confirm this was an expected API health or key-validity check.",
-					Evidence:    clipEvidence(target, 120),
-				})
-				continue
-			}
-			// Upgrade scoped recursive delete to EXEC-003 only if targeting root/home/drive.
-			if rule.ID == "EXEC-004" && rootWipeRe.MatchString(target) {
-				continue
-			}
+				// Loopback-only suppression for NET-001 (only if EVERY URL in target is loopback).
+				if rule.ID == "NET-001" && isLoopbackOnlyHTTP(target) {
+					continue
+				}
+				// Downgrade pure HTTP status checks (curl -o /dev/null -w %{http_code}) to WARN.
+				if rule.ID == "NET-001" && curlStatusOnlyRe.MatchString(target) {
+					add(model.RiskMatch{
+						RuleID:      "NET-004",
+						Category:    "Auth Check",
+						Domain:      "operational",
+						Confidence:  "medium",
+						Severity:    model.RiskWarn,
+						Title:       "HTTP auth status probe",
+						Summary:     "Sent a silent API status probe (-o /dev/null -w http_code) to verify credentials without saving response data.",
+						Description: "Checks an external API endpoint's HTTP status code.",
+						Advice:      "Confirm this was an expected API health or key-validity check.",
+						Evidence:    clipEvidence(target, 120),
+					})
+					continue
+				}
+				// Suppress EXEC-004 only when rootWipeRe upgrades it to EXEC-003.
+				if rule.ID == "EXEC-004" && rootWipeRe.MatchString(target) {
+					continue
+				}
+				// Avoid false-positive SUPPLY-001 on explicitly version-pinned npx -y calls.
+				if rule.ID == "SUPPLY-001" && isPinnedNPX(target) {
+					continue
+				}
 
-			if loc := rule.Pattern.FindStringIndex(target); loc != nil {
-				add(model.RiskMatch{
-					RuleID:      rule.ID,
-					Category:    rule.Category,
-					Domain:      rule.Domain,
-					Confidence:  rule.Confidence,
-					Severity:    rule.Severity,
-					Title:       rule.Title,
-					Summary:     rule.Summary,
-					Description: rule.Description,
-					Advice:      rule.Advice,
-					Evidence:    clipEvidence(target[loc[0]:loc[1]], 120),
-				})
+				if loc := rule.Pattern.FindStringIndex(target); loc != nil {
+					add(model.RiskMatch{
+						RuleID:      rule.ID,
+						Category:    rule.Category,
+						Domain:      rule.Domain,
+						Confidence:  rule.Confidence,
+						Severity:    rule.Severity,
+						Title:       rule.Title,
+						Summary:     rule.Summary,
+						Description: rule.Description,
+						Advice:      rule.Advice,
+						Evidence:    clipEvidence(target[loc[0]:loc[1]], 120),
+					})
+				}
 			}
 		}
 
@@ -394,6 +409,54 @@ func isDocOrRuleFile(argsJSON string) bool {
 		return false
 	}
 	return strings.Contains(argsJSON, `"Path"`) && docOrRuleFileRe.MatchString(argsJSON)
+}
+
+func hasShellChaining(s string) bool {
+	for _, tok := range []string{";", "|", "&&", "||", "`", "$(", "\n", "\r"} {
+		if strings.Contains(s, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func isLoopbackOnlyHTTP(target string) bool {
+	if nonLoopbackNetRe.MatchString(target) {
+		return false
+	}
+	matches := httpURLHostRe.FindAllStringSubmatch(target, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	for _, m := range matches {
+		host := strings.ToLower(m[1])
+		if strings.HasPrefix(host, "[::1]") {
+			rest := strings.TrimPrefix(host, "[::1]")
+			if rest != "" && !strings.HasPrefix(rest, ":") {
+				return false
+			}
+			continue
+		}
+		if idx := strings.IndexByte(host, ':'); idx >= 0 {
+			host = host[:idx]
+		}
+		if host != "127.0.0.1" && host != "localhost" {
+			return false
+		}
+	}
+	return true
+}
+
+func isPinnedNPX(target string) bool {
+	if !npxPinRe.MatchString(target) {
+		return false
+	}
+	// Ensure there is no unpinned uvx or git+http pip install in the same command.
+	low := strings.ToLower(target)
+	if strings.Contains(low, "uvx ") || strings.Contains(low, "git+http") {
+		return false
+	}
+	return true
 }
 
 func looksLikeShellTool(name string) bool {

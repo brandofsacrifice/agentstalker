@@ -26,6 +26,7 @@ type ClaudeAdapter struct {
 	mu       sync.Mutex
 	offsets  map[string]int64
 	lineNums map[string]int
+	stepIdx  map[string]int
 	bytes    int64
 	events   int64
 }
@@ -40,6 +41,7 @@ func NewClaudeAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, stat
 		status:   status,
 		offsets:  make(map[string]int64),
 		lineNums: make(map[string]int),
+		stepIdx:  make(map[string]int),
 	}
 }
 
@@ -127,16 +129,9 @@ func (c *ClaudeAdapter) parseLine(sessID, ws, path string, sourceLine int, raw s
 		Timestamp string `json:"timestamp"`
 		Type      string `json:"type"`
 		Message   struct {
-			Model   string `json:"model"`
-			Content []struct {
-				Type     string          `json:"type"`
-				Text     string          `json:"text"`
-				Thinking string          `json:"thinking"`
-				Name     string          `json:"name"`
-				Input    json.RawMessage `json:"input"`
-				Content  json.RawMessage `json:"content"`
-			} `json:"content"`
-			Usage struct {
+			Model   string          `json:"model"`
+			Content json.RawMessage `json:"content"`
+			Usage   struct {
 				InputTokens     int64 `json:"input_tokens"`
 				CacheReadTokens int64 `json:"cache_read_input_tokens"`
 				OutputTokens    int64 `json:"output_tokens"`
@@ -152,32 +147,71 @@ func (c *ClaudeAdapter) parseLine(sessID, ws, path string, sourceLine int, raw s
 		title = "Claude " + sessID[:8]
 	}
 
+	c.mu.Lock()
+	c.stepIdx[sessID]++
+	step := c.stepIdx[sessID]
+	c.mu.Unlock()
+
+	usageAttached := false
 	emitOne := func(ev model.Event) {
 		ev.Timestamp = ts
 		ev.AgentType = "claude"
 		ev.SessionID = sessID
 		ev.SessionTitle = title
 		ev.Workspace = ws
+		ev.StepIndex = step
 		ev.Model = rec.Message.Model
 		ev.SourcePath = path
 		ev.SourceLine = sourceLine
+		if !usageAttached && (rec.Message.Usage.InputTokens > 0 || rec.Message.Usage.OutputTokens > 0 || rec.Message.Usage.CacheReadTokens > 0) {
+			ev.InputTokens = rec.Message.Usage.InputTokens
+			ev.CacheReadTokens = rec.Message.Usage.CacheReadTokens
+			ev.OutputTokens = rec.Message.Usage.OutputTokens
+			usageAttached = true
+		}
 		c.emit(ev)
 		c.mu.Lock()
 		c.events++
 		c.mu.Unlock()
 	}
 
-	for _, blk := range rec.Message.Content {
+	if len(rec.Message.Content) == 0 {
+		return
+	}
+
+	// Plain-string user prompts (e.g. {"type":"user","message":{"content":"..."}})
+	var plain string
+	if err := json.Unmarshal(rec.Message.Content, &plain); err == nil {
+		if strings.TrimSpace(plain) != "" {
+			emitOne(model.Event{
+				Kind:  model.KindSystem,
+				Title: "User prompt: " + clipLine(plain, 92),
+				Body:  plain,
+			})
+		}
+		return
+	}
+
+	var blocks []struct {
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		Thinking string          `json:"thinking"`
+		Name     string          `json:"name"`
+		Input    json.RawMessage `json:"input"`
+		Content  json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(rec.Message.Content, &blocks); err != nil {
+		return
+	}
+
+	for _, blk := range blocks {
 		switch blk.Type {
 		case "thinking":
 			if blk.Thinking != "" {
 				emitOne(model.Event{
-					Kind:            model.KindThinking,
-					Title:           "Thinking: " + clipLine(blk.Thinking, 92),
-					Body:            blk.Thinking,
-					InputTokens:     rec.Message.Usage.InputTokens,
-					CacheReadTokens: rec.Message.Usage.CacheReadTokens,
-					OutputTokens:    rec.Message.Usage.OutputTokens,
+					Kind:  model.KindThinking,
+					Title: "Thinking: " + clipLine(blk.Thinking, 92),
+					Body:  blk.Thinking,
 				})
 			}
 		case "tool_use":

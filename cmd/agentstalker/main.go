@@ -38,7 +38,22 @@ func main() {
 
 	triagePath, _ := triage.DefaultPath()
 	openFindingsPath, _ := triage.OpenFindingsPath()
-	triageMgr, _ := triage.Load(triagePath)
+	var triageMgr *triage.Manager
+	var triageErr error
+	if *demoMode {
+		// Isolate --demo completely from the user's real triage.json / open_findings.json.
+		triageMgr, _ = triage.Load("")
+		openFindingsPath = ""
+	} else {
+		triageMgr, triageErr = triage.Load(triagePath)
+		if triageErr != nil {
+			fmt.Fprintf(os.Stderr, "warning: %v\n", triageErr)
+		}
+		if *selfCheck {
+			// Keep --self-check strictly read-only.
+			openFindingsPath = ""
+		}
+	}
 
 	if *triageResolve != "" {
 		err := triageMgr.Resolve(model.TriageResolution{
@@ -109,7 +124,6 @@ func main() {
 		if !*demoMode {
 			mgr.ScanOnce()
 		}
-		_ = st.SyncOpenFindings()
 		procs, _ := procmon.Snapshot()
 		st.SetProcesses(procs)
 		time.Sleep(150 * time.Millisecond)
