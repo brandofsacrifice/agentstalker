@@ -24,11 +24,12 @@ type CodexAdapter struct {
 	upsert   UpsertSessionFunc
 	status   StatusFunc
 
-	mu      sync.Mutex
-	offsets map[string]int64
-	names   map[string]string
-	bytes   int64
-	events  int64
+	mu       sync.Mutex
+	offsets  map[string]int64
+	lineNums map[string]int
+	names    map[string]string
+	bytes    int64
+	events   int64
 }
 
 func NewCodexAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *CodexAdapter {
@@ -39,9 +40,10 @@ func NewCodexAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, statu
 		sessDir: filepath.Join(root, "sessions"),
 		emit:    emit,
 		upsert:  upsert,
-		status:  status,
-		offsets: make(map[string]int64),
-		names:   make(map[string]string),
+		status:   status,
+		offsets:  make(map[string]int64),
+		lineNums: make(map[string]int),
+		names:    make(map[string]string),
 	}
 }
 
@@ -124,6 +126,7 @@ func (c *CodexAdapter) scanSessions(initial bool) {
 		sessID := extractCodexID(f.path)
 		c.mu.Lock()
 		off := c.offsets[f.path]
+		lastLine := c.lineNums[f.path]
 		title := c.names[sessID]
 		c.mu.Unlock()
 
@@ -131,7 +134,7 @@ func (c *CodexAdapter) scanSessions(initial bool) {
 		if initial && off == 0 {
 			tail = security.InitialTailBytes
 		}
-		lines, newOff, _, err := security.ReadLinesFrom(f.path, off, tail)
+		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(f.path, off, lastLine, tail)
 		if err != nil || (newOff == off && len(lines) == 0) {
 			continue
 		}
@@ -141,16 +144,17 @@ func (c *CodexAdapter) scanSessions(initial bool) {
 		}
 		c.mu.Lock()
 		c.offsets[f.path] = newOff
+		c.lineNums[f.path] = newLastLine
 		c.bytes += delta
 		c.mu.Unlock()
 
-		for _, line := range lines {
-			c.parseLine(sessID, title, f.path, line)
+		for _, nl := range lines {
+			c.parseLine(sessID, title, f.path, nl.Line, nl.Text)
 		}
 	}
 }
 
-func (c *CodexAdapter) parseLine(sessID, title, path, raw string) {
+func (c *CodexAdapter) parseLine(sessID, title, path string, sourceLine int, raw string) {
 	var rec struct {
 		Timestamp string          `json:"timestamp"`
 		Ordinal   int             `json:"ordinal"`
@@ -182,6 +186,7 @@ func (c *CodexAdapter) parseLine(sessID, title, path, raw string) {
 		ev.SessionTitle = title
 		ev.StepIndex = rec.Ordinal
 		ev.SourcePath = path
+		ev.SourceLine = sourceLine
 		c.emit(ev)
 		c.mu.Lock()
 		c.events++

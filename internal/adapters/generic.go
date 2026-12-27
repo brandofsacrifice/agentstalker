@@ -21,11 +21,12 @@ type GenericAdapter struct {
 	upsert UpsertSessionFunc
 	status StatusFunc
 
-	mu      sync.Mutex
-	offsets map[string]int64
-	bytes   int64
-	events  int64
-	lastErr string
+	mu       sync.Mutex
+	offsets  map[string]int64
+	lineNums map[string]int
+	bytes    int64
+	events   int64
+	lastErr  string
 }
 
 func NewGenericAdapter(src config.CustomSource, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *GenericAdapter {
@@ -33,8 +34,9 @@ func NewGenericAdapter(src config.CustomSource, emit EmitFunc, upsert UpsertSess
 		src:     src,
 		emit:    emit,
 		upsert:  upsert,
-		status:  status,
-		offsets: make(map[string]int64),
+		status:   status,
+		offsets:  make(map[string]int64),
+		lineNums: make(map[string]int),
 	}
 }
 
@@ -97,12 +99,13 @@ func (g *GenericAdapter) scan(initial bool) {
 	for _, f := range files {
 		g.mu.Lock()
 		off := g.offsets[f]
+		lastLine := g.lineNums[f]
 		g.mu.Unlock()
 		tail := int64(0)
 		if initial && off == 0 {
 			tail = 128 * 1024
 		}
-		lines, newOff, _, err := security.ReadLinesFrom(f, off, tail)
+		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(f, off, lastLine, tail)
 		if err != nil || (newOff == off && len(lines) == 0) {
 			continue
 		}
@@ -112,6 +115,7 @@ func (g *GenericAdapter) scan(initial bool) {
 		}
 		g.mu.Lock()
 		g.offsets[f] = newOff
+		g.lineNums[f] = newLastLine
 		g.bytes += delta
 		g.mu.Unlock()
 
@@ -122,13 +126,13 @@ func (g *GenericAdapter) scan(initial bool) {
 			Status:     "active",
 			SourcePath: f,
 		})
-		for _, line := range lines {
-			g.parseLine(f, line)
+		for _, nl := range lines {
+			g.parseLine(f, nl.Line, nl.Text)
 		}
 	}
 }
 
-func (g *GenericAdapter) parseLine(path, raw string) {
+func (g *GenericAdapter) parseLine(path string, sourceLine int, raw string) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return
@@ -178,6 +182,7 @@ func (g *GenericAdapter) parseLine(path, raw string) {
 				Title:        clipLine(title, 100),
 				Body:         trimmed,
 				SourcePath:   path,
+				SourceLine:   sourceLine,
 			})
 			g.mu.Lock()
 			g.events++
@@ -195,6 +200,7 @@ func (g *GenericAdapter) parseLine(path, raw string) {
 		Title:        clipLine(trimmed, 100),
 		Body:         trimmed,
 		SourcePath:   path,
+		SourceLine:   sourceLine,
 	})
 	g.mu.Lock()
 	g.events++

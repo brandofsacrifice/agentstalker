@@ -30,6 +30,7 @@ type GrokBotAdapter struct {
 
 	mu         sync.Mutex
 	offset     int64
+	lineNum    int
 	bytes      int64
 	events     int64
 	lastSig    string
@@ -75,12 +76,13 @@ func (g *GrokBotAdapter) ScanOnce() {
 func (g *GrokBotAdapter) read(initial bool) {
 	g.mu.Lock()
 	off := g.offset
+	lastLine := g.lineNum
 	g.mu.Unlock()
 	tail := int64(0)
 	if initial && off == 0 {
 		tail = 64 * 1024
 	}
-	lines, newOff, _, err := security.ReadLinesFrom(g.logPath, off, tail)
+	lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(g.logPath, off, lastLine, tail)
 	if err != nil || (newOff == off && len(lines) == 0) {
 		return
 	}
@@ -90,6 +92,7 @@ func (g *GrokBotAdapter) read(initial bool) {
 	}
 	g.mu.Lock()
 	g.offset = newOff
+	g.lineNum = newLastLine
 	g.bytes += delta
 	g.mu.Unlock()
 
@@ -100,7 +103,9 @@ func (g *GrokBotAdapter) read(initial bool) {
 		Status:    "idle",
 	})
 
-	for _, line := range lines {
+	for _, nl := range lines {
+		line := nl.Text
+		sourceLine := nl.Line
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
 		comp := "daemon"
 		msg := line
@@ -119,7 +124,7 @@ func (g *GrokBotAdapter) read(initial bool) {
 				cnt := g.repeatCnt
 				sample := g.lastSample
 				g.mu.Unlock()
-				g.emitEvent(ts, comp, fmt.Sprintf("[%s] (repeated ×%d) %s", comp, cnt, clipLine(sample, 78)), sample)
+				g.emitEvent(ts, comp, fmt.Sprintf("[%s] (repeated ×%d) %s", comp, cnt, clipLine(sample, 78)), sample, sourceLine)
 				continue
 			}
 			g.mu.Unlock()
@@ -137,15 +142,15 @@ func (g *GrokBotAdapter) read(initial bool) {
 		g.mu.Unlock()
 
 		if prevCnt > 1 && prevCnt%25 != 0 {
-			g.emitEvent(prevTS, prevComp, fmt.Sprintf("[%s] (suppressed %d duplicate retries) %s", prevComp, prevCnt, clipLine(prevSample, 70)), prevSample)
+			g.emitEvent(prevTS, prevComp, fmt.Sprintf("[%s] (suppressed %d duplicate retries) %s", prevComp, prevCnt, clipLine(prevSample, 70)), prevSample, sourceLine)
 		}
 
 		// Keep daemon reconnect/permission errors as operational LOG (never high-severity ALERT).
-		g.emitEvent(ts, comp, "["+comp+"] "+clipLine(msg, 90), msg)
+		g.emitEvent(ts, comp, "["+comp+"] "+clipLine(msg, 90), msg, sourceLine)
 	}
 }
 
-func (g *GrokBotAdapter) emitEvent(ts, comp, title, body string) {
+func (g *GrokBotAdapter) emitEvent(ts, comp, title, body string, sourceLine int) {
 	g.emit(model.Event{
 		Timestamp:    ts,
 		AgentType:    "grokbot",
@@ -156,6 +161,7 @@ func (g *GrokBotAdapter) emitEvent(ts, comp, title, body string) {
 		Title:        title,
 		Body:         body,
 		SourcePath:   g.logPath,
+		SourceLine:   sourceLine,
 	})
 	g.mu.Lock()
 	g.events++

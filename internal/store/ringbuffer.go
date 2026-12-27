@@ -1,6 +1,9 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"sort"
 	"strings"
@@ -9,7 +12,27 @@ import (
 
 	"github.com/brandofsacrifice/agentstalker/internal/model"
 	"github.com/brandofsacrifice/agentstalker/internal/security"
+	"github.com/brandofsacrifice/agentstalker/internal/triage"
 )
+
+type flaggedEntry struct {
+	findingID    string
+	domain       string
+	severity     model.RiskLevel
+	ruleID       string
+	title        string
+	summary      string
+	advice       string
+	agentType    string
+	sessionID    string
+	sessionTitle string
+	sourcePath   string
+	sourceLine   int
+	command      string
+	eventID      uint64
+	timestamp    string
+	count        int
+}
 
 const (
 	// DefaultCapacity keeps memory footprint bounded (~25-35 MB max for 50k events).
@@ -42,7 +65,12 @@ type Store struct {
 	secAlertsBySev   map[string]int
 	opAlertsTotal    int
 	alertsByCategory map[string]int
+	flaggedByID      map[string]*flaggedEntry
 	counts           model.EventCounts
+
+	triageMgr        *triage.Manager
+	openFindingsPath string
+	lastSnapshotHash string
 
 	spark [SparkWindowSec]model.SparkBucket
 
@@ -80,6 +108,7 @@ func New(capacity int, version string) *Store {
 		alertsBySeverity: map[string]int{"critical": 0, "high": 0, "warn": 0},
 		secAlertsBySev:   map[string]int{"critical": 0, "high": 0, "warn": 0},
 		alertsByCategory: make(map[string]int),
+		flaggedByID:      make(map[string]*flaggedEntry),
 		engineVersion:    version,
 		stopCh:           make(chan struct{}),
 	}
@@ -94,6 +123,21 @@ func (s *Store) SetSecurityMeta(styleHash, scriptHash string, zeroWinLoader, dem
 	s.zeroWinLoader = zeroWinLoader
 	s.demoMode = demoMode
 	s.devToolsEnabled = devTools
+}
+
+// SetTriage attaches the persistent triage manager and open_findings.json snapshot path.
+func (s *Store) SetTriage(mgr *triage.Manager, openFindingsPath string) {
+	s.mu.Lock()
+	s.triageMgr = mgr
+	s.openFindingsPath = openFindingsPath
+	s.mu.Unlock()
+}
+
+// Triage returns the attached triage manager (may be nil in unit tests).
+func (s *Store) Triage() *triage.Manager {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.triageMgr
 }
 
 // SetDeltaCallback registers a push consumer notified every 120ms with batched new events.
@@ -168,6 +212,17 @@ func (s *Store) Append(ev model.Event) model.Event {
 		ev.RiskLevel = model.RiskInfo
 	}
 
+	// Assign deterministic FindingID before writing into the ring buffer.
+	if model.RiskRank(ev.RiskLevel) >= model.RiskRank(model.RiskWarn) && len(ev.RiskRules) > 0 {
+		keyText := ev.Command
+		if keyText == "" {
+			keyText = ev.Title
+		}
+		ev.FindingID = triage.RuleFindingID(ev.RiskRules[0].RuleID, ev.SessionID, keyText)
+	} else if ev.RedactedCount > 0 && len(ev.RedactedTypes) > 0 {
+		ev.FindingID = triage.SecretFindingID(ev.RedactedTypes[0], ev.SessionID, ev.SourcePath, ev.SourceLine)
+	}
+
 	// Write into circular buffer.
 	if s.count < s.capacity {
 		idx := (s.head + s.count) % s.capacity
@@ -197,11 +252,13 @@ func (s *Store) Append(ev model.Event) model.Event {
 		s.counts.System++
 	}
 
+	snapshotChanged := false
 	// Update redaction stats & safe provenance ring (ZERO raw secret values).
 	if ev.RedactedCount > 0 {
 		s.secretsTotal += int64(ev.RedactedCount)
 		for _, t := range ev.RedactedTypes {
 			s.redactionByType[t]++
+			fid := triage.SecretFindingID(t, ev.SessionID, ev.SourcePath, ev.SourceLine)
 			hit := model.RedactionHit{
 				EventID:      ev.ID,
 				Timestamp:    ev.Timestamp,
@@ -211,6 +268,8 @@ func (s *Store) Append(ev model.Event) model.Event {
 				SessionID:    ev.SessionID,
 				SessionTitle: ev.SessionTitle,
 				SourcePath:   ev.SourcePath,
+				SourceLine:   ev.SourceLine,
+				FindingID:    fid,
 				Count:        1,
 			}
 			s.redactionHits = append(s.redactionHits, hit)
@@ -218,6 +277,7 @@ func (s *Store) Append(ev model.Event) model.Event {
 				s.redactionHits = s.redactionHits[len(s.redactionHits)-100:]
 			}
 		}
+		snapshotChanged = true
 	}
 
 	// Update risk counters separated by domain (security vs operational).
@@ -239,6 +299,49 @@ func (s *Store) Append(ev model.Event) model.Event {
 			s.secAlertsBySev[highestSec]++
 		} else if hasOp {
 			s.opAlertsTotal++
+		}
+		if ev.FindingID != "" && len(ev.RiskRules) > 0 {
+			primary := ev.RiskRules[0]
+			dom := primary.Domain
+			if dom == "" {
+				dom = "security"
+			}
+			sev := ev.RiskLevel
+			if highestSec != "" {
+				sev = model.RiskLevel(highestSec)
+			}
+			fe, exists := s.flaggedByID[ev.FindingID]
+			if !exists {
+				fe = &flaggedEntry{
+					findingID: ev.FindingID,
+					domain:    dom,
+					severity:  sev,
+					ruleID:    primary.RuleID,
+				}
+				s.flaggedByID[ev.FindingID] = fe
+			}
+			fe.count++
+			if model.RiskRank(sev) > model.RiskRank(fe.severity) {
+				fe.severity = sev
+			}
+			fe.title = primary.Title
+			if fe.title == "" {
+				fe.title = ev.Title
+			}
+			fe.summary = primary.Summary
+			if fe.summary == "" {
+				fe.summary = primary.Description
+			}
+			fe.advice = primary.Advice
+			fe.agentType = ev.AgentType
+			fe.sessionID = ev.SessionID
+			fe.sessionTitle = ev.SessionTitle
+			fe.sourcePath = ev.SourcePath
+			fe.sourceLine = ev.SourceLine
+			fe.command = ev.Command
+			fe.eventID = ev.ID
+			fe.timestamp = ev.Timestamp
+			snapshotChanged = true
 		}
 	}
 
@@ -369,6 +472,9 @@ func (s *Store) Append(ev model.Event) model.Event {
 	s.pending = append(s.pending, ev)
 	if len(s.pending) > 400 {
 		s.pending = s.pending[len(s.pending)-400:]
+	}
+	if snapshotChanged {
+		s.dirtyMeta = true
 	}
 	s.pendingMu.Unlock()
 
@@ -518,26 +624,63 @@ func (s *Store) Posture() model.SecurityPosture {
 }
 
 func (s *Store) postureLocked() model.SecurityPosture {
-	redByType := make(map[string]int, len(s.redactionByType))
-	for k, v := range s.redactionByType {
-		redByType[k] = v
+	isResolved := func(id string) bool {
+		return s.triageMgr != nil && id != "" && s.triageMgr.IsResolved(id)
 	}
+
+	var resolutions []model.TriageResolution
+	if s.triageMgr != nil {
+		resolutions = s.triageMgr.List()
+	}
+
 	sev := make(map[string]int, len(s.alertsBySeverity))
 	for k, v := range s.alertsBySeverity {
 		sev[k] = v
 	}
-	secSev := make(map[string]int, len(s.secAlertsBySev))
-	for k, v := range s.secAlertsBySev {
-		secSev[k] = v
+	secSev := map[string]int{"critical": 0, "high": 0, "warn": 0}
+	opTotal := 0
+	if len(s.flaggedByID) > 0 {
+		for _, fe := range s.flaggedByID {
+			if isResolved(fe.findingID) {
+				continue
+			}
+			if fe.domain == "operational" {
+				opTotal += fe.count
+			} else {
+				secSev[string(fe.severity)] += fe.count
+			}
+		}
+	} else {
+		for k, v := range s.secAlertsBySev {
+			secSev[k] = v
+		}
+		opTotal = s.opAlertsTotal
 	}
+
 	cat := make(map[string]int, len(s.alertsByCategory))
 	for k, v := range s.alertsByCategory {
 		cat[k] = v
 	}
+
+	openRedByType := make(map[string]int)
+	var openSecretsTotal int64
 	hits := make([]model.RedactionHit, 0, len(s.redactionHits))
 	for i := len(s.redactionHits) - 1; i >= 0; i-- {
-		hits = append(hits, s.redactionHits[i])
+		h := s.redactionHits[i]
+		if isResolved(h.FindingID) {
+			continue
+		}
+		openRedByType[h.RuleType] += h.Count
+		openSecretsTotal += int64(h.Count)
+		hits = append(hits, h)
 	}
+	if len(s.redactionHits) == 0 && s.secretsTotal > 0 {
+		openSecretsTotal = s.secretsTotal
+		for k, v := range s.redactionByType {
+			openRedByType[k] = v
+		}
+	}
+
 	return model.SecurityPosture{
 		ListeningPorts:           0,
 		OutboundBlocked:          true,
@@ -546,18 +689,130 @@ func (s *Store) postureLocked() model.SecurityPosture {
 		StyleHash:                s.styleHash,
 		ScriptHash:               s.scriptHash,
 		ZeroWinLoader:            s.zeroWinLoader,
-		SecretsRedactedTotal:     s.secretsTotal,
-		RedactionByType:          redByType,
+		SecretsRedactedTotal:     openSecretsTotal,
+		RedactionByType:          openRedByType,
 		RedactionHits:            hits,
 		DetectorCatalog:          security.DetectorCatalog(),
 		AlertsBySeverity:         sev,
 		SecurityAlertsBySeverity: secSev,
-		OperationalAlertsTotal:   s.opAlertsTotal,
+		OperationalAlertsTotal:   opTotal,
 		AlertsByCategory:         cat,
+		ResolvedCount:            len(resolutions),
+		TriageResolutions:        resolutions,
 		EngineVersion:            s.engineVersion,
 		DemoMode:                 s.demoMode,
 		DevToolsEnabled:          s.devToolsEnabled,
 	}
+}
+
+// OpenFindings returns all unresolved security-rule and cleartext-secret findings,
+// sorted critical -> high -> warn, newest first. Raw secrets are never included.
+func (s *Store) OpenFindings() []model.OpenFinding {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	isResolved := func(id string) bool {
+		return s.triageMgr != nil && id != "" && s.triageMgr.IsResolved(id)
+	}
+
+	out := make([]model.OpenFinding, 0, len(s.flaggedByID)+len(s.redactionHits))
+	for _, fe := range s.flaggedByID {
+		if fe.domain == "operational" || isResolved(fe.findingID) {
+			continue
+		}
+		out = append(out, model.OpenFinding{
+			FindingID:    fe.findingID,
+			Kind:         "security_rule",
+			Severity:     string(fe.severity),
+			RuleID:       fe.ruleID,
+			Title:        fe.title,
+			Summary:      fe.summary,
+			Advice:       fe.advice,
+			AgentType:    fe.agentType,
+			SessionID:    fe.sessionID,
+			SessionTitle: fe.sessionTitle,
+			SourcePath:   fe.sourcePath,
+			SourceLine:   fe.sourceLine,
+			Command:      fe.command,
+			EventID:      fe.eventID,
+			Timestamp:    fe.timestamp,
+			Count:        fe.count,
+		})
+	}
+
+	secretByID := make(map[string]*model.OpenFinding)
+	for i := len(s.redactionHits) - 1; i >= 0; i-- {
+		h := s.redactionHits[i]
+		if isResolved(h.FindingID) {
+			continue
+		}
+		if existing, ok := secretByID[h.FindingID]; ok {
+			existing.Count += h.Count
+			continue
+		}
+		of := &model.OpenFinding{
+			FindingID:    h.FindingID,
+			Kind:         "cleartext_secret",
+			Severity:     string(model.RiskCritical),
+			RuleID:       h.RuleType,
+			Title:        "Cleartext " + h.Label + " detected in source log",
+			Summary:      "Raw credential pattern matched inside the source file (masked in AgentStalker UI, still present on disk).",
+			Advice:       "Store/rotate the credential in a password vault, scrub the raw value from the source line, then mark resolved.",
+			AgentType:    h.AgentType,
+			SessionID:    h.SessionID,
+			SessionTitle: h.SessionTitle,
+			SourcePath:   h.SourcePath,
+			SourceLine:   h.SourceLine,
+			EventID:      h.EventID,
+			Timestamp:    h.Timestamp,
+			Count:        h.Count,
+		}
+		secretByID[h.FindingID] = of
+	}
+	for _, of := range secretByID {
+		out = append(out, *of)
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		ri := model.RiskRank(model.RiskLevel(out[i].Severity))
+		rj := model.RiskRank(model.RiskLevel(out[j].Severity))
+		if ri != rj {
+			return ri > rj
+		}
+		if out[i].Timestamp != out[j].Timestamp {
+			return out[i].Timestamp > out[j].Timestamp
+		}
+		return out[i].FindingID < out[j].FindingID
+	})
+	return out
+}
+
+// SyncOpenFindings atomically writes open_findings.json if its content changed.
+func (s *Store) SyncOpenFindings() error {
+	s.mu.RLock()
+	path := s.openFindingsPath
+	prevHash := s.lastSnapshotHash
+	s.mu.RUnlock()
+	if path == "" {
+		return nil
+	}
+	findings := s.OpenFindings()
+	raw, err := json.Marshal(findings)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(raw)
+	hash := hex.EncodeToString(sum[:])
+	if hash == prevHash {
+		return nil
+	}
+	if err := triage.WriteOpenFindingsSnapshot(path, findings); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.lastSnapshotHash = hash
+	s.mu.Unlock()
+	return nil
 }
 
 // GetEventByID fetches a single event by its monotonic ID.
@@ -567,10 +822,22 @@ func (s *Store) GetEventByID(id uint64) (model.Event, bool) {
 	for i := s.count - 1; i >= 0; i-- {
 		idx := (s.head + i) % s.capacity
 		if s.buf[idx].ID == id {
-			return s.buf[idx], true
+			ev := s.buf[idx]
+			s.annotateTriageLocked(&ev)
+			return ev, true
 		}
 	}
 	return model.Event{}, false
+}
+
+func (s *Store) annotateTriageLocked(ev *model.Event) {
+	if s.triageMgr == nil || ev.FindingID == "" {
+		return
+	}
+	if res, ok := s.triageMgr.Get(ev.FindingID); ok {
+		ev.TriageStatus = res.Status
+		ev.TriageNote = res.Note
+	}
 }
 
 // QueryEvents searches the ring buffer newest-first using the given filter.
@@ -651,6 +918,7 @@ func (s *Store) QueryEvents(filter model.EventFilter, compactBody bool) []model.
 		if compactBody && len(ev.ArgsJSON) > 240 {
 			ev.ArgsJSON = ev.ArgsJSON[:240] + "…"
 		}
+		s.annotateTriageLocked(&ev)
 		out = append(out, ev)
 	}
 	return out
@@ -666,16 +934,29 @@ func (s *Store) flushLoop() {
 	ticker := time.NewTicker(120 * time.Millisecond)
 	defer ticker.Stop()
 	lastSpark := time.Now()
+	lastTriageCheck := time.Now()
 	for {
 		select {
 		case <-s.stopCh:
 			return
 		case now := <-ticker.C:
+			triageChanged := false
+			if now.Sub(lastTriageCheck) >= 1500*time.Millisecond {
+				lastTriageCheck = now
+				s.mu.RLock()
+				tm := s.triageMgr
+				s.mu.RUnlock()
+				if tm != nil && tm.ReloadIfChanged() {
+					triageChanged = true
+					_ = s.SyncOpenFindings()
+				}
+			}
+
 			s.pendingMu.Lock()
 			hasEvents := len(s.pending) > 0
 			hasMeta := s.dirtyMeta
 			sparkDue := now.Sub(lastSpark) >= time.Second
-			if !hasEvents && !hasMeta && !sparkDue {
+			if !hasEvents && !hasMeta && !sparkDue && !triageChanged {
 				s.pendingMu.Unlock()
 				continue
 			}
@@ -691,6 +972,10 @@ func (s *Store) flushLoop() {
 			}
 			s.dirtyMeta = false
 			s.pendingMu.Unlock()
+
+			if hasEvents || hasMeta {
+				_ = s.SyncOpenFindings()
+			}
 
 			// Compact bodies inside live push deltas so IPC stays ultra fast.
 			for i := range batch {
@@ -876,10 +1161,15 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		sessList = sessList[:maxSessions]
 	}
 
-	// Track which sessions have real secret provenance hits.
+	// Track which sessions have unresolved secret provenance hits.
 	secretSess := make(map[string]int)
+	openSecretTotal := 0
 	for _, h := range s.redactionHits {
+		if s.triageMgr != nil && h.FindingID != "" && s.triageMgr.IsResolved(h.FindingID) {
+			continue
+		}
 		secretSess[h.SessionID] += h.Count
+		openSecretTotal += h.Count
 	}
 
 	// Runtime hubs + edges from host core.
@@ -1028,18 +1318,21 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		}
 	}
 
-	// Secret shield satellite node if real cleartext hits exist.
-	if len(s.redactionHits) > 0 {
+	// Secret shield satellite node if unresolved cleartext hits exist.
+	if openSecretTotal > 0 {
 		addNode(model.GraphNode{
 			ID:         "secret:shield",
 			Label:      "CLEARTEXT LEAKS",
 			Kind:       "secret",
-			Events:     int(s.secretsTotal),
+			Events:     openSecretTotal,
 			RiskLevel:  model.RiskHigh,
 			HasSecrets: true,
 		})
 		seenSecSess := make(map[string]bool)
 		for _, h := range s.redactionHits {
+			if s.triageMgr != nil && h.FindingID != "" && s.triageMgr.IsResolved(h.FindingID) {
+				continue
+			}
 			if seenSecSess[h.SessionID] {
 				continue
 			}

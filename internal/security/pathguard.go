@@ -33,13 +33,32 @@ func OpenReadOnly(path string) (*os.File, os.FileInfo, error) {
 	return f, info, nil
 }
 
+// NumberedLine pairs a single line of text with its 1-based line number in the source file.
+type NumberedLine struct {
+	Line int
+	Text string
+}
+
 // ReadLinesFrom reads complete newline-terminated lines from offset without exceeding MaxLineBytes.
 // It returns the parsed lines, the updated safe byte offset (before any partial trailing line),
 // and whether the file shrank/rotated (calling code can reset to 0).
 func ReadLinesFrom(path string, offset int64, initialTail int64) (lines []string, newOffset int64, rotated bool, err error) {
+	numbered, newOff, _, rot, rErr := ReadNumberedLinesFrom(path, offset, 0, initialTail)
+	if len(numbered) > 0 {
+		lines = make([]string, len(numbered))
+		for i, nl := range numbered {
+			lines[i] = nl.Text
+		}
+	}
+	return lines, newOff, rot, rErr
+}
+
+// ReadNumberedLinesFrom reads complete newline-terminated lines from offset while tracking
+// accurate 1-based line numbers (even across initialTail mid-file seeks and blank lines).
+func ReadNumberedLinesFrom(path string, offset int64, lastLine int, initialTail int64) (lines []NumberedLine, newOffset int64, newLastLine int, rotated bool, err error) {
 	f, info, err := OpenReadOnly(path)
 	if err != nil {
-		return nil, offset, false, err
+		return nil, offset, lastLine, false, err
 	}
 	defer f.Close()
 
@@ -47,54 +66,99 @@ func ReadLinesFrom(path string, offset int64, initialTail int64) (lines []string
 	if offset > size {
 		// File was truncated or rotated.
 		offset = 0
+		lastLine = 0
 		rotated = true
 	}
 	skipFirstPartial := false
 	if offset == 0 && initialTail > 0 && size > initialTail {
-		offset = size - initialTail
+		startOff := size - initialTail
+		nlCount, cErr := countNewlinesUpTo(f, startOff)
+		if cErr != nil {
+			return nil, offset, lastLine, rotated, cErr
+		}
+		lastLine = nlCount
+		offset = startOff
 		skipFirstPartial = true
 	}
 	if size == offset {
-		return nil, offset, rotated, nil
+		return nil, offset, lastLine, rotated, nil
 	}
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return nil, offset, rotated, err
+		return nil, offset, lastLine, rotated, err
 	}
 
 	reader := bufio.NewReaderSize(f, 64*1024)
 	curOffset := offset
+	curLine := lastLine
 	for {
 		raw, truncated, readErr := readBoundedLine(reader, MaxLineBytes)
 		if len(raw) > 0 {
 			hasNewline := raw[len(raw)-1] == '\n'
 			if !hasNewline && readErr == io.EOF && !truncated {
-				// Incomplete line still being written; leave curOffset before it.
+				// Incomplete line still being written; leave curOffset and curLine before it.
 				break
 			}
 			curOffset += int64(len(raw))
+			if hasNewline {
+				curLine++
+			}
 			if skipFirstPartial {
 				skipFirstPartial = false
 				continue
 			}
 			trimmed := strings.TrimRight(string(raw), "\r\n")
 			if trimmed != "" {
-				lines = append(lines, trimmed)
+				lineNo := curLine
+				if !hasNewline {
+					lineNo = curLine + 1
+				}
+				lines = append(lines, NumberedLine{Line: lineNo, Text: trimmed})
 			}
 		}
 		if readErr != nil {
 			if readErr == io.EOF {
 				break
 			}
-			return lines, curOffset, rotated, readErr
+			return lines, curOffset, curLine, rotated, readErr
 		}
 	}
-	return lines, curOffset, rotated, nil
+	return lines, curOffset, curLine, rotated, nil
+}
+
+func countNewlinesUpTo(f *os.File, limit int64) (int, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	buf := make([]byte, 64*1024)
+	remaining := limit
+	count := 0
+	for remaining > 0 {
+		chunk := int64(len(buf))
+		if chunk > remaining {
+			chunk = remaining
+		}
+		n, err := f.Read(buf[:chunk])
+		if n > 0 {
+			count += bytes.Count(buf[:n], []byte{'\n'})
+			remaining -= int64(n)
+		}
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return count, err
+		}
+	}
+	return count, nil
 }
 
 func readBoundedLine(r *bufio.Reader, limit int) (data []byte, truncated bool, err error) {
 	var buf bytes.Buffer
 	for {
-		frag, isPrefix, readErr := r.ReadLine()
+		frag, readErr := r.ReadSlice('\n')
 		if len(frag) > 0 {
 			if buf.Len() < limit {
 				remain := limit - buf.Len()
@@ -108,13 +172,7 @@ func readBoundedLine(r *bufio.Reader, limit int) (data []byte, truncated bool, e
 				truncated = true
 			}
 		}
-		if !isPrefix {
-			if readErr == nil {
-				buf.WriteByte('\n')
-			}
-			return buf.Bytes(), truncated, readErr
-		}
-		if readErr != nil {
+		if readErr != bufio.ErrBufferFull {
 			return buf.Bytes(), truncated, readErr
 		}
 	}

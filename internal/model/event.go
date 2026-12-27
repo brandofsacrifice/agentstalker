@@ -69,8 +69,48 @@ type RedactionHit struct {
 	SessionID    string `json:"session_id"`
 	SessionTitle string `json:"session_title,omitempty"`
 	SourcePath   string `json:"source_path,omitempty"`
+	SourceLine   int    `json:"source_line,omitempty"`
+	FindingID    string `json:"finding_id,omitempty"`
+	TriageStatus string `json:"triage_status,omitempty"`
 	Count        int    `json:"count"`
 	IsSynthetic  bool   `json:"is_synthetic,omitempty"`
+}
+
+// TriageResolution persists a user or agent disposition for a finding (zero raw secrets).
+type TriageResolution struct {
+	FindingID    string `json:"finding_id"`
+	Status       string `json:"status"` // "resolved" | "false_positive" | "accepted_risk"
+	Note         string `json:"note,omitempty"`
+	ResolvedBy   string `json:"resolved_by,omitempty"`
+	ResolvedAt   string `json:"resolved_at"`
+	RuleID       string `json:"rule_id,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Severity     string `json:"severity,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
+	SourcePath   string `json:"source_path,omitempty"`
+	SourceLine   int    `json:"source_line,omitempty"`
+}
+
+// OpenFinding represents one unresolved security rule or cleartext-secret finding
+// exported to open_findings.json for the agentstalker-triage companion skill.
+type OpenFinding struct {
+	FindingID    string `json:"finding_id"`
+	Kind         string `json:"kind"` // "security_rule" | "cleartext_secret"
+	Severity     string `json:"severity"`
+	RuleID       string `json:"rule_id"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary,omitempty"`
+	Advice       string `json:"advice,omitempty"`
+	AgentType    string `json:"agent_type"`
+	SessionID    string `json:"session_id"`
+	SessionTitle string `json:"session_title,omitempty"`
+	SourcePath   string `json:"source_path,omitempty"`
+	SourceLine   int    `json:"source_line,omitempty"`
+	Command      string `json:"command,omitempty"`
+	EventID      uint64 `json:"event_id"`
+	Timestamp    string `json:"timestamp"`
+	Count        int    `json:"count"`
 }
 
 // Event is the single unified, redacted telemetry record stored in the ring buffer.
@@ -101,6 +141,10 @@ type Event struct {
 	RedactedTypes   []string    `json:"redacted_types,omitempty"`
 	RedactedFixture bool        `json:"redacted_fixture,omitempty"`
 	SourcePath      string      `json:"source_path,omitempty"`
+	SourceLine      int         `json:"source_line,omitempty"`
+	FindingID       string      `json:"finding_id,omitempty"`
+	TriageStatus    string      `json:"triage_status,omitempty"`
+	TriageNote      string      `json:"triage_note,omitempty"`
 }
 
 // AgentSession represents a discovered local agent conversation or daemon stream.
@@ -210,9 +254,11 @@ type SecurityPosture struct {
 	DetectorCatalog          []DetectorInfo `json:"detector_catalog,omitempty"`
 	AlertsBySeverity         map[string]int `json:"alerts_by_severity"`
 	SecurityAlertsBySeverity map[string]int `json:"security_alerts_by_severity"`
-	OperationalAlertsTotal   int            `json:"operational_alerts_total"`
-	AlertsByCategory         map[string]int `json:"alerts_by_category"`
-	EngineVersion            string         `json:"engine_version"`
+	OperationalAlertsTotal   int                `json:"operational_alerts_total"`
+	AlertsByCategory         map[string]int     `json:"alerts_by_category"`
+	ResolvedCount            int                `json:"resolved_count"`
+	TriageResolutions        []TriageResolution `json:"triage_resolutions,omitempty"`
+	EngineVersion            string             `json:"engine_version"`
 	DemoMode                 bool           `json:"demo_mode"`
 	DevToolsEnabled          bool           `json:"dev_tools_enabled"`
 }

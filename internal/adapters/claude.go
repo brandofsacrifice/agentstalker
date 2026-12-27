@@ -24,10 +24,11 @@ type ClaudeAdapter struct {
 	upsert   UpsertSessionFunc
 	status   StatusFunc
 
-	mu      sync.Mutex
-	offsets map[string]int64
-	bytes   int64
-	events  int64
+	mu       sync.Mutex
+	offsets  map[string]int64
+	lineNums map[string]int
+	bytes    int64
+	events   int64
 }
 
 func NewClaudeAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, status StatusFunc) *ClaudeAdapter {
@@ -37,8 +38,9 @@ func NewClaudeAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc, stat
 		projDir: filepath.Join(root, "projects"),
 		emit:    emit,
 		upsert:  upsert,
-		status:  status,
-		offsets: make(map[string]int64),
+		status:   status,
+		offsets:  make(map[string]int64),
+		lineNums: make(map[string]int),
 	}
 }
 
@@ -94,12 +96,13 @@ func (c *ClaudeAdapter) scan(initial bool) {
 	for _, f := range cands {
 		c.mu.Lock()
 		off := c.offsets[f.path]
+		lastLine := c.lineNums[f.path]
 		c.mu.Unlock()
 		tail := int64(0)
 		if initial && off == 0 {
 			tail = security.InitialTailBytes
 		}
-		lines, newOff, _, err := security.ReadLinesFrom(f.path, off, tail)
+		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(f.path, off, lastLine, tail)
 		if err != nil || (newOff == off && len(lines) == 0) {
 			continue
 		}
@@ -109,17 +112,18 @@ func (c *ClaudeAdapter) scan(initial bool) {
 		}
 		c.mu.Lock()
 		c.offsets[f.path] = newOff
+		c.lineNums[f.path] = newLastLine
 		c.bytes += delta
 		c.mu.Unlock()
 		sessID := strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
 		ws := filepath.Base(filepath.Dir(f.path))
-		for _, line := range lines {
-			c.parseLine(sessID, ws, f.path, line)
+		for _, nl := range lines {
+			c.parseLine(sessID, ws, f.path, nl.Line, nl.Text)
 		}
 	}
 }
 
-func (c *ClaudeAdapter) parseLine(sessID, ws, path, raw string) {
+func (c *ClaudeAdapter) parseLine(sessID, ws, path string, sourceLine int, raw string) {
 	var rec struct {
 		Timestamp string `json:"timestamp"`
 		Type      string `json:"type"`
@@ -157,6 +161,7 @@ func (c *ClaudeAdapter) parseLine(sessID, ws, path, raw string) {
 		ev.Workspace = ws
 		ev.Model = rec.Message.Model
 		ev.SourcePath = path
+		ev.SourceLine = sourceLine
 		c.emit(ev)
 		c.mu.Lock()
 		c.events++

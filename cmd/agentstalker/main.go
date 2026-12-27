@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -11,20 +12,55 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/model"
 	"github.com/brandofsacrifice/agentstalker/internal/procmon"
 	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/brandofsacrifice/agentstalker/internal/triage"
 	"github.com/brandofsacrifice/agentstalker/internal/ui"
 )
 
-const version = "0.9.0"
+const version = "0.10.0"
 
 func main() {
 	devMode := flag.Bool("dev", false, "Enable WebView2 DevTools for local UI debugging")
 	demoMode := flag.Bool("demo", false, "Populate synthetic showcase events (great for screenshots/testing)")
 	selfCheck := flag.Bool("self-check", false, "Run read-only local discovery + process radar headlessly and print summary")
+	triageList := flag.Bool("triage-list", false, "Scan local logs read-only, refresh open_findings.json, and print redacted JSON")
+	triageResolve := flag.String("triage-resolve", "", "Persist a resolution for the given finding ID (e.g. AS-1234ABCD)")
+	triageStatus := flag.String("triage-status", triage.StatusResolved, "Resolution status: resolved | false_positive | accepted_risk")
+	triageNote := flag.String("triage-note", "", "Optional plain-text resolution note (never include raw secrets)")
+	triageBy := flag.String("triage-by", "cli", "Actor recording the triage disposition")
+	triageReopen := flag.String("triage-reopen", "", "Reopen a previously resolved finding ID")
 	showVersion := flag.Bool("version", false, "Print version and security architecture info")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("AgentStalker v%s (pure-Go, air-gapped, zero-token, 0 listening ports)\n", version)
+		return
+	}
+
+	triagePath, _ := triage.DefaultPath()
+	openFindingsPath, _ := triage.OpenFindingsPath()
+	triageMgr, _ := triage.Load(triagePath)
+
+	if *triageResolve != "" {
+		err := triageMgr.Resolve(model.TriageResolution{
+			FindingID:  *triageResolve,
+			Status:     *triageStatus,
+			Note:       *triageNote,
+			ResolvedBy: *triageBy,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "triage-resolve failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("resolved %s (%s)\n", *triageResolve, *triageStatus)
+		return
+	}
+
+	if *triageReopen != "" {
+		if err := triageMgr.Reopen(*triageReopen); err != nil {
+			fmt.Fprintf(os.Stderr, "triage-reopen failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("reopened %s\n", *triageReopen)
 		return
 	}
 
@@ -36,6 +72,7 @@ func main() {
 	}
 
 	st := store.New(store.DefaultCapacity, version)
+	st.SetTriage(triageMgr, openFindingsPath)
 	defer st.Close()
 
 	mgr := adapters.NewManager(st, cfgMgr)
@@ -43,6 +80,24 @@ func main() {
 
 	if *demoMode {
 		adapters.SeedDemo(mgr)
+	}
+
+	if *triageList {
+		if !*demoMode {
+			mgr.ScanOnce()
+		}
+		_ = st.SyncOpenFindings()
+		findings := st.OpenFindings()
+		out := map[string]any{
+			"open_count":     len(findings),
+			"resolved_count": len(triageMgr.List()),
+			"snapshot_path":  openFindingsPath,
+			"findings":       findings,
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(out)
+		return
 	}
 
 	if *selfCheck {
@@ -54,6 +109,7 @@ func main() {
 		if !*demoMode {
 			mgr.ScanOnce()
 		}
+		_ = st.SyncOpenFindings()
 		procs, _ := procmon.Snapshot()
 		st.SetProcesses(procs)
 		time.Sleep(150 * time.Millisecond)
@@ -73,6 +129,8 @@ func main() {
 			posture.SecurityAlertsBySeverity["critical"], posture.SecurityAlertsBySeverity["high"], posture.SecurityAlertsBySeverity["warn"])
 		fmt.Printf("operational_warns=%d\n", posture.OperationalAlertsTotal)
 		fmt.Printf("cleartext_hits_in_source_logs=%d\n", posture.SecretsRedactedTotal)
+		fmt.Printf("open_findings_snapshot=%s\n", openFindingsPath)
+		fmt.Printf("resolved_findings=%d\n", posture.ResolvedCount)
 		fmt.Printf("agent_processes_detected=%d\n", len(procs))
 		for _, src := range st.Sources() {
 			fmt.Printf("source=%s status=%s files=%d events=%d\n", src.Name, src.Status, src.FilesTracked, src.EventsEmitted)

@@ -94,7 +94,7 @@ func (m *Manager) Ingest(ev model.Event) {
 		ev.RedactedCount = 0
 		ev.RedactedTypes = nil
 	}
-	if len(typeSet) > 0 {
+	if !ev.RedactedFixture && len(typeSet) > 0 {
 		types := make([]string, 0, len(typeSet))
 		for t := range typeSet {
 			types = append(types, t)

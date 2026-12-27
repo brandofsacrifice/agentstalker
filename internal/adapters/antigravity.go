@@ -26,12 +26,13 @@ type AntigravityAdapter struct {
 	upsert   UpsertSessionFunc
 	status   StatusFunc
 
-	mu      sync.Mutex
-	offsets map[string]int64
-	meta    map[string]agSessionMeta
-	bytes   int64
-	events  int64
-	lastErr string
+	mu       sync.Mutex
+	offsets  map[string]int64
+	lineNums map[string]int
+	meta     map[string]agSessionMeta
+	bytes    int64
+	events   int64
+	lastErr  string
 }
 
 type agSessionMeta struct {
@@ -56,6 +57,7 @@ func NewAntigravityAdapter(home string, emit EmitFunc, upsert UpsertSessionFunc,
 		upsert:   upsert,
 		status:   status,
 		offsets:  make(map[string]int64),
+		lineNums: make(map[string]int),
 		meta:     make(map[string]agSessionMeta),
 	}
 }
@@ -217,13 +219,14 @@ func (a *AntigravityAdapter) scanTranscripts(initial bool) {
 	for _, c := range cands {
 		a.mu.Lock()
 		offset := a.offsets[c.path]
+		lastLine := a.lineNums[c.path]
 		a.mu.Unlock()
 
 		tail := int64(0)
 		if initial && offset == 0 {
 			tail = security.InitialTailBytes
 		}
-		lines, newOff, _, err := security.ReadLinesFrom(c.path, offset, tail)
+		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(c.path, offset, lastLine, tail)
 		if err != nil {
 			continue
 		}
@@ -237,12 +240,13 @@ func (a *AntigravityAdapter) scanTranscripts(initial bool) {
 
 		a.mu.Lock()
 		a.offsets[c.path] = newOff
+		a.lineNums[c.path] = newLastLine
 		a.bytes += deltaBytes
 		meta := a.meta[c.convID]
 		a.mu.Unlock()
 
-		for _, line := range lines {
-			a.parseLine(c.convID, c.path, meta, line)
+		for _, nl := range lines {
+			a.parseLine(c.convID, c.path, nl.Line, meta, nl.Text)
 		}
 	}
 }
@@ -268,7 +272,7 @@ type agToolCallItem struct {
 	Args json.RawMessage `json:"args"`
 }
 
-func (a *AntigravityAdapter) parseLine(convID, path string, meta agSessionMeta, raw string) {
+func (a *AntigravityAdapter) parseLine(convID, path string, sourceLine int, meta agSessionMeta, raw string) {
 	var rec agTranscriptLine
 	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
 		return
@@ -296,6 +300,7 @@ func (a *AntigravityAdapter) parseLine(convID, path string, meta agSessionMeta, 
 			Title:           title,
 			Model:           rec.Model,
 			SourcePath:      path,
+			SourceLine:      sourceLine,
 		}
 	}
 
