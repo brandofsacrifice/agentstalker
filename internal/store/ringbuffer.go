@@ -495,6 +495,15 @@ func (s *Store) DeleteSource(id string) {
 	s.mu.Unlock()
 }
 
+// DeleteSession removes a session (e.g., when a custom/remote watcher is deleted).
+func (s *Store) DeleteSession(id string) {
+	s.mu.Lock()
+	delete(s.sessions, id)
+	delete(s.sessionTokens, id)
+	s.markMetaDirty()
+	s.mu.Unlock()
+}
+
 // Sources returns all source health statuses sorted by custom flag then name.
 func (s *Store) Sources() []model.SourceStatus {
 	s.mu.RLock()
@@ -1176,20 +1185,34 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		Active:    true,
 	})
 
-	// Pick highest-value sessions using live triage-aware risk state.
-	sessList := s.sessionsLocked()
-	sort.Slice(sessList, func(i, j int) bool {
-		ri, rj := model.RiskRank(sessList[i].HighestRisk), model.RiskRank(sessList[j].HighestRisk)
+	// Always include every Remote SSH and Custom watcher session so newly added VPS/custom
+	// agents always appear in the Neural Constellation regardless of maxSessions.
+	allSess := s.sessionsLocked()
+	sort.Slice(allSess, func(i, j int) bool {
+		ri, rj := model.RiskRank(allSess[i].HighestRisk), model.RiskRank(allSess[j].HighestRisk)
 		if ri != rj {
 			return ri > rj
 		}
-		if sessList[i].Status != sessList[j].Status {
-			return sessList[i].Status == "active"
+		if allSess[i].Status != allSess[j].Status {
+			return allSess[i].Status == "active"
 		}
-		return sessList[i].LastActivity > sessList[j].LastActivity
+		return allSess[i].LastActivity > allSess[j].LastActivity
 	})
-	if len(sessList) > maxSessions {
-		sessList = sessList[:maxSessions]
+	var pinned, rest []model.AgentSession
+	for _, sess := range allSess {
+		if strings.HasPrefix(sess.ID, "remote-") || strings.HasPrefix(sess.ID, "custom-") {
+			pinned = append(pinned, sess)
+		} else {
+			rest = append(rest, sess)
+		}
+	}
+	sessList := append([]model.AgentSession(nil), pinned...)
+	remain := maxSessions - len(sessList)
+	if remain > 0 {
+		if len(rest) > remain {
+			rest = rest[:remain]
+		}
+		sessList = append(sessList, rest...)
 	}
 
 	// Track which sessions have unresolved secret provenance hits.
@@ -1203,13 +1226,43 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		openSecretTotal += h.Count
 	}
 
-	// Runtime hubs + edges from host core.
+	// Runtime hubs (local agents) & dedicated Remote VPS orbital hubs (remote-*).
 	rtEvents := make(map[string]int)
 	rtTokens := make(map[string]int64)
 	rtRisk := make(map[string]model.RiskLevel)
+	type remoteHub struct {
+		host   string
+		agent  string
+		events int
+		tokens int64
+		risk   model.RiskLevel
+		active bool
+	}
+	vpsHubs := make(map[string]*remoteHub)
 	sessIncluded := make(map[string]bool)
 
 	for _, sess := range sessList {
+		sessIncluded[sess.ID] = true
+		if strings.HasPrefix(sess.ID, "remote-") {
+			hKey := strings.TrimSpace(sess.Workspace)
+			if hKey == "" {
+				hKey = sess.ID
+			}
+			hub, ok := vpsHubs[hKey]
+			if !ok {
+				hub = &remoteHub{host: hKey, agent: sess.AgentType, risk: model.RiskInfo}
+				vpsHubs[hKey] = hub
+			}
+			hub.events += sess.EventCount
+			hub.tokens += sess.InputTokens + sess.OutputTokens
+			if model.RiskRank(sess.HighestRisk) > model.RiskRank(hub.risk) {
+				hub.risk = sess.HighestRisk
+			}
+			if sess.Status == "active" {
+				hub.active = true
+			}
+			continue
+		}
 		rt := sess.AgentType
 		if rt == "" {
 			rt = "custom"
@@ -1219,7 +1272,6 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		if model.RiskRank(sess.HighestRisk) > model.RiskRank(rtRisk[rt]) {
 			rtRisk[rt] = sess.HighestRisk
 		}
-		sessIncluded[sess.ID] = true
 	}
 
 	for rt, evCnt := range rtEvents {
@@ -1246,6 +1298,34 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 		})
 	}
 
+	for hKey, hub := range vpsHubs {
+		rID := "remote:" + hKey
+		lbl := hKey
+		if idx := strings.Index(lbl, "@"); idx >= 0 && idx+1 < len(lbl) {
+			lbl = lbl[idx+1:]
+		}
+		if len(lbl) > 20 {
+			lbl = lbl[:19] + "…"
+		}
+		addNode(model.GraphNode{
+			ID:        rID,
+			Label:     "VPS · " + lbl,
+			Kind:      "remote_host",
+			AgentType: hub.agent,
+			Workspace: hKey,
+			Events:    hub.events,
+			Tokens:    hub.tokens,
+			RiskLevel: hub.risk,
+			Active:    hub.active,
+		})
+		edges = append(edges, model.GraphEdge{
+			Source: "host:local",
+			Target: rID,
+			Kind:   "ssh",
+			Weight: maxInt(1, hub.events),
+		})
+	}
+
 	for _, sess := range sessList {
 		sID := "sess:" + sess.ID
 		hasSec := secretSess[sess.ID] > 0
@@ -1269,7 +1349,14 @@ func (s *Store) Graph(maxSessions int) model.GraphSnapshot {
 
 		src := "rt:" + sess.AgentType
 		eKind := "exec"
-		if sess.ParentID != "" && sessIncluded[sess.ParentID] {
+		if strings.HasPrefix(sess.ID, "remote-") {
+			hKey := strings.TrimSpace(sess.Workspace)
+			if hKey == "" {
+				hKey = sess.ID
+			}
+			src = "remote:" + hKey
+			eKind = "ssh"
+		} else if sess.ParentID != "" && sessIncluded[sess.ParentID] {
 			src = "sess:" + sess.ParentID
 			eKind = "parent"
 		} else if sess.ThinkingCount > sess.ExecCount && sess.ThinkingCount > 0 {

@@ -103,3 +103,34 @@ func TestParseRemoteLineFormatsAndRedaction(t *testing.T) {
 		t.Fatalf("unexpected plain text event: %+v ok=%v", evTxt, ok)
 	}
 }
+
+func TestBuildSSHTestArgsAndRedaction(t *testing.T) {
+	src := config.RemoteSource{
+		Host:   "agent@vps.example.com",
+		Mode:   "file",
+		Target: "~/.agent/logs/agent.log",
+	}
+	args, err := BuildSSHTestArgs(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, must := range []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "test -r", "agentstalker-ok"} {
+		if !strings.Contains(joined, must) {
+			t.Fatalf("expected %q in SSH test args: %s", must, joined)
+		}
+	}
+	jSrc := config.RemoteSource{Host: "agent@vps.example.com", Mode: "journald", Target: "my-agent.service"}
+	jArgs, err := BuildSSHTestArgs(jSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(jArgs, " "), "journalctl -u 'my-agent.service'") {
+		t.Fatalf("expected journalctl test command, got: %v", jArgs)
+	}
+	bad := src
+	bad.Host = "-oProxyCommand=id"
+	if _, err := BuildSSHTestArgs(bad); err == nil {
+		t.Fatalf("expected BuildSSHTestArgs to reject option injection")
+	}
+}

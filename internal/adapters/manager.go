@@ -209,6 +209,13 @@ func (m *Manager) AddCustomSource(name, agentType, path string) (config.CustomSo
 	if err != nil {
 		return config.CustomSource{}, err
 	}
+	m.store.UpsertSession(model.AgentSession{
+		ID:        src.ID,
+		AgentType: src.AgentType,
+		Title:     src.Name,
+		Workspace: "local",
+		Status:    "idle",
+	})
 	m.startCustom(src)
 	return src, nil
 }
@@ -222,6 +229,7 @@ func (m *Manager) RemoveCustomSource(id string) error {
 	}
 	m.mu.Unlock()
 	m.store.DeleteSource(id)
+	m.store.DeleteSession(id)
 	return m.cfg.RemoveCustomSource(id)
 }
 
@@ -256,7 +264,18 @@ func (m *Manager) RemoveRemoteSource(id string) error {
 	}
 	m.mu.Unlock()
 	m.store.DeleteSource(id)
+	m.store.DeleteSession(id)
 	return m.cfg.RemoveRemoteSource(id)
+}
+
+// TestRemoteSource runs a read-only hardened SSH connectivity test without persisting the source.
+func (m *Manager) TestRemoteSource(ctx context.Context, host string, port int, mode, target string) (string, error) {
+	return TestSSHConnection(ctx, config.RemoteSource{
+		Host:   host,
+		Port:   port,
+		Mode:   mode,
+		Target: target,
+	})
 }
 
 func (m *Manager) startRemote(src config.RemoteSource) {

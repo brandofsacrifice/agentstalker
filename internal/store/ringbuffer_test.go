@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -170,5 +171,57 @@ func TestTriageFilteringAndOpenFindingsSnapshot(t *testing.T) {
 	}
 	if len(s.OpenFindings()) != 1 || s.OpenFindings()[0].Kind != "cleartext_secret" {
 		t.Fatalf("expected only cleartext_secret open, got %+v", s.OpenFindings())
+	}
+}
+
+func TestGraphIncludesRemoteVPSHubAndCustomSources(t *testing.T) {
+	s := New(100, "0.13.0")
+	defer s.Close()
+
+	// Seed 30 local sessions to exceed maxSessions=24.
+	for i := 0; i < 30; i++ {
+		s.UpsertSession(model.AgentSession{
+			ID:           fmt.Sprintf("ag-sess-%02d", i),
+			AgentType:    "antigravity",
+			Title:        fmt.Sprintf("Local Session %d", i),
+			Status:       "active",
+			LastActivity: fmt.Sprintf("2026-12-27T12:%02d:00Z", i),
+		})
+	}
+	s.UpsertSession(model.AgentSession{
+		ID:        "remote-vps-agent",
+		AgentType: "hermes",
+		Title:     "Remote VPS Agent",
+		Workspace: "agent@vps.example.com",
+		Status:    "active",
+	})
+	s.UpsertSession(model.AgentSession{
+		ID:        "custom-local-watcher",
+		AgentType: "custom",
+		Title:     "Custom Local Watcher",
+		Workspace: "local",
+		Status:    "idle",
+	})
+
+	g := s.Graph(24)
+	var hasVPSHub, hasRemoteSess, hasCustomSess, hasSSHEdge bool
+	for _, n := range g.Nodes {
+		if n.ID == "remote:agent@vps.example.com" && n.Kind == "remote_host" {
+			hasVPSHub = true
+		}
+		if n.ID == "sess:remote-vps-agent" {
+			hasRemoteSess = true
+		}
+		if n.ID == "sess:custom-local-watcher" {
+			hasCustomSess = true
+		}
+	}
+	for _, e := range g.Edges {
+		if e.Source == "host:local" && e.Target == "remote:agent@vps.example.com" && e.Kind == "ssh" {
+			hasSSHEdge = true
+		}
+	}
+	if !hasVPSHub || !hasRemoteSess || !hasCustomSess || !hasSSHEdge {
+		t.Fatalf("missing expected topology elements: vpsHub=%v remoteSess=%v customSess=%v sshEdge=%v", hasVPSHub, hasRemoteSess, hasCustomSess, hasSSHEdge)
 	}
 }

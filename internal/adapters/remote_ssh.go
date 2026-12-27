@@ -107,6 +107,113 @@ func BuildSSHArgs(src config.RemoteSource) ([]string, error) {
 	return args, nil
 }
 
+// BuildSSHTestArgs builds a read-only connectivity check command using the exact same
+// hardened SSH flags as streaming. For forced mode it leaves the remote command empty.
+func BuildSSHTestArgs(src config.RemoteSource) ([]string, error) {
+	host, err := config.ValidateSSHHost(src.Host)
+	if err != nil {
+		return nil, err
+	}
+	if src.Port < 0 || src.Port > 65535 {
+		return nil, errors.New("SSH port must be between 1 and 65535")
+	}
+	mode, err := config.ValidateRemoteMode(src.Mode)
+	if err != nil {
+		return nil, err
+	}
+	target, err := config.ValidateRemoteTarget(mode, src.Target)
+	if err != nil {
+		return nil, err
+	}
+
+	args := []string{
+		"-T",
+		"-n",
+		"-o", "BatchMode=yes",
+		"-o", "StrictHostKeyChecking=yes",
+		"-o", "ForwardAgent=no",
+		"-o", "ForwardX11=no",
+		"-o", "ClearAllForwardings=yes",
+		"-o", "PermitLocalCommand=no",
+		"-o", "ConnectTimeout=6",
+	}
+	if src.Port > 0 {
+		args = append(args, "-p", strconv.Itoa(src.Port))
+	}
+	args = append(args, "--", host)
+
+	switch mode {
+	case "file":
+		if strings.HasPrefix(target, "~/") {
+			rest := strings.TrimPrefix(target, "~/")
+			args = append(args, fmt.Sprintf(`test -r "$HOME/"'%s' && echo agentstalker-ok`, rest))
+		} else {
+			args = append(args, fmt.Sprintf(`test -r '%s' && echo agentstalker-ok`, target))
+		}
+	case "journald":
+		args = append(args, fmt.Sprintf(`journalctl -u '%s' -n 1 --no-pager >/dev/null && echo agentstalker-ok`, target))
+	case "forced":
+		// Forced-command key streams immediately; TestSSHConnection cancels after 2.5s.
+	}
+	return args, nil
+}
+
+// TestSSHConnection validates connectivity and readability using hardened read-only SSH flags.
+// Any error text is redacted through security.Redact before returning.
+func TestSSHConnection(ctx context.Context, src config.RemoteSource) (string, error) {
+	args, err := BuildSSHTestArgs(src)
+	if err != nil {
+		return "", err
+	}
+	sshBin, err := exec.LookPath("ssh")
+	if err != nil {
+		return "", errors.New("ssh client not found in PATH")
+	}
+
+	if src.Mode == "forced" {
+		fctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		defer cancel()
+		cmd := exec.CommandContext(fctx, sshBin, args...)
+		hideCmdWindow(cmd)
+		var stderrBuf bytes.Buffer
+		cmd.Stderr = &limitedWriter{buf: &stderrBuf, limit: 1024}
+		if err := cmd.Start(); err != nil {
+			return "", errors.New(security.Redact(err.Error()).Text)
+		}
+		waitErr := cmd.Wait()
+		if fctx.Err() == context.DeadlineExceeded {
+			return "Forced-command SSH stream connected successfully.", nil
+		}
+		if waitErr != nil {
+			msg := strings.TrimSpace(stderrBuf.String())
+			if msg == "" {
+				msg = waitErr.Error()
+			}
+			return "", errors.New(security.Redact(msg).Text)
+		}
+		return "Forced-command SSH handshake succeeded.", nil
+	}
+
+	tctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, sshBin, args...)
+	hideCmdWindow(cmd)
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd.Stdout = &limitedWriter{buf: &stdoutBuf, limit: 512}
+	cmd.Stderr = &limitedWriter{buf: &stderrBuf, limit: 1024}
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderrBuf.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", errors.New(security.Redact(msg).Text)
+	}
+	if strings.Contains(stdoutBuf.String(), "agentstalker-ok") {
+		return "Connected · remote target is readable.", nil
+	}
+	return "SSH connected.", nil
+}
+
 // Run streams remote log lines until ctx is cancelled, reconnecting with exponential backoff.
 func (r *RemoteSSHAdapter) Run(ctx context.Context) {
 	r.upsert(model.AgentSession{
@@ -130,11 +237,20 @@ func (r *RemoteSSHAdapter) Run(ctx context.Context) {
 		r.mu.Lock()
 		if err != nil {
 			r.state = "error"
-			r.lastErr = clipLine(err.Error(), 160)
+			r.lastErr = clipLine(security.Redact(err.Error()).Text, 160)
 		} else {
 			r.state = "idle"
 		}
+		stNow := r.state
 		r.mu.Unlock()
+		r.upsert(model.AgentSession{
+			ID:           r.src.ID,
+			AgentType:    r.src.AgentType,
+			Title:        r.src.Name,
+			Workspace:    r.src.Host,
+			Status:       stNow,
+			LastActivity: time.Now().UTC().Format(time.RFC3339Nano),
+		})
 		r.reportStatus()
 
 		timer := time.NewTimer(backoff)
@@ -179,6 +295,14 @@ func (r *RemoteSSHAdapter) streamOnce(ctx context.Context) error {
 	r.state = "watching"
 	r.lastErr = ""
 	r.mu.Unlock()
+	r.upsert(model.AgentSession{
+		ID:           r.src.ID,
+		AgentType:    r.src.AgentType,
+		Title:        r.src.Name,
+		Workspace:    r.src.Host,
+		Status:       "active",
+		LastActivity: time.Now().UTC().Format(time.RFC3339Nano),
+	})
 	r.reportStatus()
 
 	reader := bufio.NewReaderSize(stdout, 64*1024)
