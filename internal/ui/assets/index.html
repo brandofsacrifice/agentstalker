@@ -297,6 +297,58 @@
               </div>
             </form>
           </div>
+          <div class="panel-card add-source-card">
+            <div class="pane-header">
+              <span>+ PLUG IN REMOTE SSH WATCHER</span>
+              <span class="pane-meta">PULL-ONLY · 0 KEYS STORED</span>
+            </div>
+            <form id="add-remote-form" class="source-form">
+              <div class="form-row-2">
+                <label class="form-field">
+                  <span>NAME</span>
+                  <input id="rem-name" class="search-input" type="text" placeholder="e.g. VPS Agent Log" required>
+                </label>
+                <label class="form-field">
+                  <span>AGENT TYPE</span>
+                  <select id="rem-agent" class="search-input">
+                    <option value="hermes">hermes</option>
+                    <option value="remote" selected>remote</option>
+                    <option value="claude">claude</option>
+                    <option value="codex">codex</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-row-2">
+                <label class="form-field">
+                  <span>SSH HOST / ALIAS</span>
+                  <input id="rem-host" class="search-input" type="text" placeholder="agent@vps.example.com" required>
+                </label>
+                <label class="form-field">
+                  <span>MODE</span>
+                  <select id="rem-mode" class="search-input">
+                    <option value="file" selected>file (tail -F)</option>
+                    <option value="journald">journald unit</option>
+                    <option value="forced">forced key command</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-row-2">
+                <label class="form-field">
+                  <span>REMOTE PATH / UNIT</span>
+                  <input id="rem-target" class="search-input" type="text" placeholder="~/.hermes/logs/agent.log">
+                </label>
+                <label class="form-field">
+                  <span>PORT (OPTIONAL)</span>
+                  <input id="rem-port" class="search-input" type="number" min="1" max="65535" placeholder="22">
+                </label>
+              </div>
+              <div class="pane-meta">Uses OS ssh.exe with BatchMode=yes · StrictHostKeyChecking=yes · ForwardAgent=no · ClearAllForwardings=yes</div>
+              <div class="form-actions">
+                <button class="action-btn" type="submit">ADD SSH WATCHER</button>
+                <span id="rem-feedback" class="form-feedback"></span>
+              </div>
+            </form>
+          </div>
           <div class="panel-card">
             <div class="pane-header">
               <span>CUSTOM WATCHDOG TRIGGERS</span>

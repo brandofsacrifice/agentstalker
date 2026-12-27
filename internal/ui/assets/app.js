@@ -1806,11 +1806,15 @@
     for (const s of state.sources) {
       const card = el('div', 'source-card');
       const head = el('div', 'source-head');
-      head.appendChild(el('span', '', s.name));
+      const leftTitle = el('span', '', s.name);
+      head.appendChild(leftTitle);
+      const isRemote = (s.id || '').startsWith('remote-');
+      if (isRemote) head.appendChild(el('span', 'mini-pill pill-cyan', 'REMOTE SSH'));
       const pillCls = s.status === 'watching' ? 'pill-emerald' : s.status === 'error' ? 'pill-critical' : 'pill-warn';
       head.appendChild(el('span', 'mini-pill ' + pillCls, (s.status || 'idle').toUpperCase()));
       card.appendChild(head);
       card.appendChild(el('div', 'source-path', s.path));
+      if (s.last_error) card.appendChild(el('div', 'pane-meta', 'Last error: ' + s.last_error));
       const stats = el('div', 'source-stats');
       stats.appendChild(el('span', '', s.files_tracked + ' file(s)'));
       stats.appendChild(el('span', '', fmtBytes(s.bytes_read)));
@@ -1821,7 +1825,7 @@
         rm.type = 'button';
         rm.addEventListener('click', async () => {
           try {
-            const res = await rpc('removeCustomSource', { id: s.id });
+            const res = await rpc(isRemote ? 'removeRemoteSource' : 'removeCustomSource', { id: s.id });
             state.sources = res.sources || [];
             renderSources();
             showToast('Removed watcher: ' + s.name);
@@ -2012,6 +2016,7 @@
     row('DLL LOADER', p.zero_win_loader ? 'Pure-Go native (zero go-winloader reflection)' : 'standard');
     row('READ-ONLY MODE', 'Default ON (session-only arm toggle for user-owned agent kill gate)');
     row('KILL GATE', '5-layer: Session-Arm -> Self-Protect -> Allow-List -> TOCTOU Path -> Audit Log');
+    row('REMOTE SSH POLICY', 'Pull-only OS ssh.exe (BatchMode, StrictHostKeyChecking=yes, ForwardAgent=no, 0 keys stored)');
     row('TOKENS SPENT', '0 (AgentStalker makes zero LLM calls)');
     row('CLEARTEXT IN LOGS', String(p.secrets_redacted_total || 0) + ' masked in UI');
     row('VERSION', 'AgentStalker v' + (p.engine_version || '0.2.0'));
@@ -2621,6 +2626,37 @@
         fb.textContent = err.message;
       }
     });
+
+    const remForm = $('add-remote-form');
+    if (remForm) {
+      remForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fb = $('rem-feedback');
+        fb.className = 'form-feedback';
+        fb.textContent = '';
+        const portVal = Number($('rem-port').value || 0);
+        try {
+          const res = await rpc('addRemoteSource', {
+            name: $('rem-name').value.trim(),
+            agent_type: $('rem-agent').value,
+            host: $('rem-host').value.trim(),
+            mode: $('rem-mode').value,
+            target: $('rem-target').value.trim(),
+            port: Number.isFinite(portVal) ? portVal : 0,
+          });
+          state.sources = res.sources || [];
+          renderSources();
+          $('rem-name').value = '';
+          $('rem-host').value = '';
+          $('rem-target').value = '';
+          $('rem-port').value = '';
+          fb.textContent = 'SSH watcher active!';
+        } catch (err) {
+          fb.className = 'form-feedback err';
+          fb.textContent = err.message;
+        }
+      });
+    }
 
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey && e.key.toLowerCase() === 'k') {

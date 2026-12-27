@@ -61,3 +61,12 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
   3. **Strict Tracked Allow-List:** Only PIDs present in the live tracked agent/descendant snapshot are eligible (blocks OS processes like `explorer.exe`, `svchost.exe`).
   4. **TOCTOU Image Verification:** Opens with unprivileged same-user rights (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`), re-queries `QueryFullProcessImageName`, and confirms the live executable basename matches before calling `TerminateProcess`.
   5. **Immutable Audit Trail:** Every arm/lock toggle, termination, and refusal is logged as a `SYSTEM` event inside the Live Feed timeline.
+
+### 9. Pull-Only Remote SSH Watchers (`v0.12.0`)
+- **Threat:** Remote VPS monitoring via inbound webhooks/HTTP listeners exposes new attack surface, and naive `ssh` wrappers risk option injection, shell injection, MITM host-key acceptance, or credential storage.
+- **Mitigation:**
+  - Zero listening ports; strictly outbound pull-only via the OS `ssh` binary invoked directly (`exec.CommandContext`, no local shell, hidden console window on Windows).
+  - Enforces `-T -n`, `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, and stores **zero** private keys or passwords.
+  - Strict allow-list validation on `host`, `port`, `mode`, and `target` both on save and immediately prior to spawning `ssh`.
+  - Supports `forced` mode so users can pin a dedicated server-side `authorized_keys` key with `restrict,command="..."` for zero shell access.
+  - Every remote line is capped at `512 KB` and passes through the exact same `security.Redact()` + `security.EvaluateRules()` pipeline as local transcripts.

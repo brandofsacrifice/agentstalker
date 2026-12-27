@@ -46,6 +46,7 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 | **Codex** | `~/.codex/` | Reasoning traces, function/custom tool calls, outputs, token usage checkpoints |
 | **Claude Code** | `~/.claude/projects/` | Thinking blocks, `Bash` / `PowerShell` / tool calls, tool results, token usage |
 | **GrokBot** | `~/.grokbot/local-exec-daemon.log` | Daemon connection state, permission denials, execution errors |
+| **Remote SSH (VPS)** | Pull-only OS `ssh` (`file` / `journald` / `forced`) | Hermes logs, systemd `journald` JSON, remote JSONL & plain logs (0 keys stored) |
 | **Custom Agents** | Configured in **Sources & Plugins** | Any local `*.jsonl` or `*.log` file, directory, or glob |
 
 ---
@@ -110,6 +111,7 @@ go run ./cmd/agentstalker --self-check
 ## Documentation
 
 - [Security Architecture & Threat Model](docs/SECURITY_ARCHITECTURE.md)
+- [Remote SSH Watchers (Pull-Only VPS Monitoring)](docs/REMOTE_SSH.md)
 - [Windows 11 Smart App Control & Code Signing](docs/CODE_SIGNING.md)
 - [Vulnerability Disclosure Policy](SECURITY.md)
 

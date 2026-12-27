@@ -719,6 +719,44 @@ func (h *hostState) handleIPC(raw string) {
 		}
 		reply(true, map[string]any{"sources": h.store.Sources()}, "")
 
+	case "addRemoteSource":
+		var p struct {
+			Name      string `json:"name"`
+			AgentType string `json:"agent_type"`
+			Host      string `json:"host"`
+			Port      int    `json:"port"`
+			Mode      string `json:"mode"`
+			Target    string `json:"target"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid remote source payload")
+			return
+		}
+		if h.adapters == nil {
+			reply(false, nil, "adapter manager unavailable")
+			return
+		}
+		src, err := h.adapters.AddRemoteSource(p.Name, p.AgentType, p.Host, p.Port, p.Mode, p.Target)
+		if err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"added": src, "sources": h.store.Sources()}, "")
+
+	case "removeRemoteSource":
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid remote source id")
+			return
+		}
+		if err := h.adapters.RemoveRemoteSource(p.ID); err != nil {
+			reply(false, nil, err.Error())
+			return
+		}
+		reply(true, map[string]any{"sources": h.store.Sources()}, "")
+
 	case "getWatchRules":
 		reply(true, map[string]any{"rules": h.adapters.WatchRules()}, "")
 
