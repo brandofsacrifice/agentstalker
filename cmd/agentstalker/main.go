@@ -14,7 +14,7 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/ui"
 )
 
-const version = "0.7.0"
+const version = "0.8.0"
 
 func main() {
 	devMode := flag.Bool("dev", false, "Enable WebView2 DevTools for local UI debugging")
@@ -112,6 +112,7 @@ func main() {
 		DemoMode:        *demoMode,
 		Store:           st,
 		Adapters:        mgr,
+		Radar:           radar,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "AgentStalker error: %v\n", err)

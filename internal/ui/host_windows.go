@@ -18,6 +18,7 @@ import (
 	"github.com/brandofsacrifice/agentstalker/internal/analytics"
 	"github.com/brandofsacrifice/agentstalker/internal/export"
 	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/agentstalker/internal/procmon"
 	"github.com/brandofsacrifice/agentstalker/internal/store"
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
@@ -119,6 +120,7 @@ type HostOptions struct {
 	DemoMode        bool
 	Store           *store.Store
 	Adapters        *adapters.Manager
+	Radar           *procmon.Monitor
 }
 
 type ipcRequest struct {
@@ -141,6 +143,7 @@ type hostState struct {
 	webview  *edge.ICoreWebView2
 	store    *store.Store
 	adapters *adapters.Manager
+	radar    *procmon.Monitor
 
 	pushMu    sync.Mutex
 	pushQueue []string
@@ -249,6 +252,7 @@ func Run(opts HostOptions) error {
 		chromium: chromium,
 		store:    opts.Store,
 		adapters: opts.Adapters,
+		radar:    opts.Radar,
 	}
 	activeHost = h
 
@@ -413,16 +417,17 @@ func (h *hostState) handleIPC(raw string) {
 		h.ready = true
 		h.pushMu.Unlock()
 		reply(true, map[string]any{
-			"sessions":        h.store.Sessions(),
-			"events":          h.store.QueryEvents(model.EventFilter{Limit: 250}, true),
-			"counts":          h.store.Counts(),
-			"processes":       h.store.Processes(),
-			"agent_resources": h.store.AgentResources(),
-			"commands":        h.store.TopCommands(100),
-			"sources":         h.store.Sources(),
-			"sparkline":       h.store.Sparkline(),
-			"posture":         h.store.Posture(),
-			"total_stored":    h.store.TotalStored(),
+			"sessions":               h.store.Sessions(),
+			"events":                 h.store.QueryEvents(model.EventFilter{Limit: 250}, true),
+			"counts":                 h.store.Counts(),
+			"processes":              h.store.Processes(),
+			"agent_resources":        h.store.AgentResources(),
+			"process_controls_armed": h.radar != nil && h.radar.IsArmed(),
+			"commands":               h.store.TopCommands(100),
+			"sources":                h.store.Sources(),
+			"sparkline":              h.store.Sparkline(),
+			"posture":                h.store.Posture(),
+			"total_stored":           h.store.TotalStored(),
 		}, "")
 
 	case "queryEvents":
@@ -451,9 +456,82 @@ func (h *hostState) handleIPC(raw string) {
 
 	case "getProcesses":
 		reply(true, map[string]any{
-			"processes":       h.store.Processes(),
-			"agent_resources": h.store.AgentResources(),
-			"commands":        h.store.TopCommands(120),
+			"processes":              h.store.Processes(),
+			"agent_resources":        h.store.AgentResources(),
+			"process_controls_armed": h.radar != nil && h.radar.IsArmed(),
+			"commands":               h.store.TopCommands(120),
+		}, "")
+
+	case "setProcessControlArmed":
+		var p struct {
+			Armed bool `json:"armed"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid arm payload")
+			return
+		}
+		if h.radar == nil {
+			reply(false, nil, "process radar unavailable")
+			return
+		}
+		h.radar.SetArmed(p.Armed)
+		stateTxt := "LOCKED (read-only)"
+		if p.Armed {
+			stateTxt = "ARMED (session-only, unprivileged tracked agent processes)"
+		}
+		h.adapters.Ingest(model.Event{
+			AgentType:    "custom",
+			SessionID:    "procmon-audit",
+			SessionTitle: "AgentStalker Audit Trail",
+			Kind:         model.KindSystem,
+			ToolName:     "kill-gate",
+			Title:        "Process controls " + stateTxt,
+			Body:         "Session-only control state changed by user inside Radar.",
+		})
+		reply(true, map[string]any{"armed": h.radar.IsArmed()}, "")
+
+	case "terminateProcess":
+		var p struct {
+			PID  uint32 `json:"pid"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			reply(false, nil, "invalid terminate payload")
+			return
+		}
+		if h.radar == nil {
+			reply(false, nil, "process radar unavailable")
+			return
+		}
+		res, err := h.radar.TerminateTrackedProcess(p.PID, p.Name)
+		if err != nil {
+			h.adapters.Ingest(model.Event{
+				AgentType:    "custom",
+				SessionID:    "procmon-audit",
+				SessionTitle: "AgentStalker Audit Trail",
+				Kind:         model.KindSystem,
+				ToolName:     "kill-gate",
+				Title:        fmt.Sprintf("Terminate REFUSED for PID %d (%s)", p.PID, p.Name),
+				Body:         err.Error(),
+			})
+			reply(false, nil, err.Error())
+			return
+		}
+		h.adapters.Ingest(model.Event{
+			AgentType:    "custom",
+			SessionID:    "procmon-audit",
+			SessionTitle: "AgentStalker Audit Trail",
+			Kind:         model.KindSystem,
+			ToolName:     "kill-gate",
+			Title:        fmt.Sprintf("Terminated %s (PID %d · %s)", res.Name, res.PID, res.AgentFamily),
+			Body:         "Unprivileged same-user TerminateProcess verified via 5-layer zero-trust gate. Exe: " + res.ExePath,
+		})
+		h.radar.RefreshNow()
+		reply(true, map[string]any{
+			"terminated":             res,
+			"processes":              h.store.Processes(),
+			"agent_resources":        h.store.AgentResources(),
+			"process_controls_armed": h.radar.IsArmed(),
 		}, "")
 
 	case "getGraph":

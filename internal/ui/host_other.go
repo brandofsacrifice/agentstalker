@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/brandofsacrifice/agentstalker/internal/adapters"
+	"github.com/brandofsacrifice/agentstalker/internal/procmon"
 	"github.com/brandofsacrifice/agentstalker/internal/store"
 )
 
@@ -15,6 +16,7 @@ type HostOptions struct {
 	DemoMode        bool
 	Store           *store.Store
 	Adapters        *adapters.Manager
+	Radar           *procmon.Monitor
 }
 
 func Run(_ HostOptions) error {

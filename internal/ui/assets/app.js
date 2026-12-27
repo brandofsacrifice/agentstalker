@@ -14,6 +14,7 @@
     processes: [],
     agentResources: [],
     selectedAgentFamily: '',
+    processControlsArmed: false,
     commands: [],
     sources: [],
     sparkline: [],
@@ -1021,8 +1022,71 @@
     drawLine((s) => s.cpu, maxCPU * 1.12, 'rgba(34,211,238,0.95)', null);
   }
 
+  function syncArmButton() {
+    const btn = $('btn-arm-controls');
+    if (!btn) return;
+    btn.textContent = state.processControlsArmed ? '⚡ CONTROLS ARMED' : '🔒 LOCKED · READ-ONLY';
+    btn.classList.toggle('armed', state.processControlsArmed);
+    btn.classList.toggle('locked', !state.processControlsArmed);
+  }
+
+  function openKillConfirm(proc) {
+    const body = $('kill-modal-body');
+    clearNode(body);
+
+    const warn = el('div', 'shield-banner found');
+    warn.appendChild(el('div', 'shield-banner-title', 'TERMINATE USER-OWNED AGENT PROCESS?'));
+    warn.appendChild(el('div', '', 'Uses unprivileged Win32 TerminateProcess (zero Admin, zero UAC, zero shell). AgentStalker verifies the live executable path matches before stopping and logs an immutable audit event.'));
+    body.appendChild(warn);
+
+    const grid = el('div', 'kv-grid');
+    const kv = (k, v) => {
+      if (v === undefined || v === null || v === '') return;
+      grid.appendChild(el('div', 'kv-key', k));
+      grid.appendChild(el('div', 'kv-val', v));
+    };
+    kv('PROCESS', proc.name);
+    kv('PID', String(proc.pid));
+    kv('AGENT FAMILY', proc.agent_family || 'Other');
+    kv('CATEGORY', proc.category);
+    kv('MEMORY / CPU', proc.memory_mb.toFixed(1) + ' MB · ' + (proc.cpu_percent || 0).toFixed(1) + '%');
+    kv('EXE PATH', proc.exe_path || '(unavailable)');
+    body.appendChild(grid);
+
+    const btnRow = el('div', 'risk-btn-row');
+    btnRow.style.justifyContent = 'flex-end';
+    const cancel = el('button', 'ctrl-btn', 'CANCEL');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => $('modal-kill').classList.add('hidden'));
+    const confirmBtn = el('button', 'kill-btn', 'CONFIRM TERMINATE PID ' + proc.pid);
+    confirmBtn.type = 'button';
+    confirmBtn.style.padding = '7px 14px';
+    confirmBtn.style.fontSize = '10px';
+    confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true;
+      try {
+        const res = await rpc('terminateProcess', { pid: proc.pid, name: proc.name });
+        state.processes = res.processes || [];
+        state.agentResources = res.agent_resources || [];
+        state.processControlsArmed = !!res.process_controls_armed;
+        $('modal-kill').classList.add('hidden');
+        renderRadar();
+        showToast('Terminated ' + proc.name + ' (PID ' + proc.pid + ') — logged to audit trail');
+      } catch (err) {
+        $('modal-kill').classList.add('hidden');
+        showToast('Refused: ' + err.message);
+      }
+    });
+    btnRow.appendChild(cancel);
+    btnRow.appendChild(confirmBtn);
+    body.appendChild(btnRow);
+
+    $('modal-kill').classList.remove('hidden');
+  }
+
   function renderRadar() {
     updateRadarNavBadge();
+    syncArmButton();
     const deck = $('agent-resource-deck');
     if (deck) {
       clearNode(deck);
@@ -1102,7 +1166,15 @@
         bw.appendChild(bar);
         memBox.appendChild(bw);
         row.appendChild(memBox);
-        row.appendChild(el('span', 'pane-meta', (p.threads || 0) + 't'));
+        if (state.processControlsArmed && p.can_terminate) {
+          const kb = el('button', 'kill-btn', 'KILL');
+          kb.type = 'button';
+          kb.title = 'Stop ' + p.name + ' (PID ' + p.pid + ') — asks for confirmation first';
+          kb.addEventListener('click', (e) => { e.stopPropagation(); openKillConfirm(p); });
+          row.appendChild(kb);
+        } else {
+          row.appendChild(el('span', 'pane-meta', (p.threads || 0) + 't'));
+        }
         row.addEventListener('click', () => {
           if (state.expandedProcPids.has(p.pid)) state.expandedProcPids.delete(p.pid);
           else state.expandedProcPids.add(p.pid);
@@ -1127,6 +1199,25 @@
             leftBtns.appendChild(cpPath);
           }
           acts.appendChild(leftBtns);
+          if (p.can_terminate) {
+            const kb2 = el('button', 'kill-btn', state.processControlsArmed ? 'TERMINATE PID ' + p.pid : 'ARM CONTROLS TO STOP');
+            kb2.type = 'button';
+            kb2.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              if (!state.processControlsArmed) {
+                try {
+                  const res = await rpc('setProcessControlArmed', { armed: true });
+                  state.processControlsArmed = !!res.armed;
+                  syncArmButton();
+                  renderRadar();
+                  showToast('Process controls ARMED (session-only)');
+                } catch (err) { showToast('Error: ' + err.message); }
+                return;
+              }
+              openKillConfirm(p);
+            });
+            acts.appendChild(kb2);
+          }
           det.appendChild(acts);
           card.appendChild(det);
         }
@@ -1596,7 +1687,8 @@
     row('SCRIPT SHA-256', p.script_hash || 'computing...');
     row('XSS SHIELD', 'Pure DOM textContent only (zero unsafe HTML sinks)');
     row('DLL LOADER', p.zero_win_loader ? 'Pure-Go native (zero go-winloader reflection)' : 'standard');
-    row('READ-ONLY MODE', 'Enabled (no writes to any agent directory)');
+    row('READ-ONLY MODE', 'Default ON (session-only arm toggle for user-owned agent kill gate)');
+    row('KILL GATE', '5-layer: Session-Arm -> Self-Protect -> Allow-List -> TOCTOU Path -> Audit Log');
     row('TOKENS SPENT', '0 (AgentStalker makes zero LLM calls)');
     row('CLEARTEXT IN LOGS', String(p.secrets_redacted_total || 0) + ' masked in UI');
     row('VERSION', 'AgentStalker v' + (p.engine_version || '0.2.0'));
@@ -1787,6 +1879,7 @@
         const res = await rpc('getProcesses', {});
         state.processes = res.processes || [];
         state.agentResources = res.agent_resources || [];
+        state.processControlsArmed = !!res.process_controls_armed;
         state.commands = res.commands || [];
         renderRadar();
       } catch {}
@@ -2133,6 +2226,18 @@
       renderNeuralInspector();
     });
 
+    const armBtn = $('btn-arm-controls');
+    if (armBtn) armBtn.addEventListener('click', async () => {
+      try {
+        const next = !state.processControlsArmed;
+        const res = await rpc('setProcessControlArmed', { armed: next });
+        state.processControlsArmed = !!res.armed;
+        syncArmButton();
+        renderRadar();
+        showToast(state.processControlsArmed ? 'Process controls ARMED (session-only, unprivileged)' : 'Process controls LOCKED (read-only)');
+      } catch (err) { showToast('Error: ' + err.message); }
+    });
+
     const clrFam = $('btn-radar-clear-fam');
     if (clrFam) clrFam.addEventListener('click', () => {
       state.selectedAgentFamily = '';
@@ -2159,6 +2264,7 @@
       state.counts = data.counts || state.counts;
       state.processes = data.processes || [];
       state.agentResources = data.agent_resources || [];
+      state.processControlsArmed = !!data.process_controls_armed;
       state.commands = data.commands || [];
       state.sources = data.sources || [];
       state.sparkline = data.sparkline || [];

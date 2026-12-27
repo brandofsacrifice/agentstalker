@@ -204,6 +204,7 @@
             <div class="pane-header">
               <span id="proc-header-title">LIVE AGENT PROCESS TREE (NATIVE WIN32 · CLICK TO EXPAND)</span>
               <div class="inspector-actions">
+                <button id="btn-arm-controls" class="arm-btn locked" type="button" title="Toggle session-only termination rights for tracked user-owned agent processes (no Admin required)">LOCKED · READ-ONLY</button>
                 <button id="btn-radar-clear-fam" class="mini-btn hidden" type="button">SHOW ALL</button>
                 <span id="proc-count" class="pane-meta">0</span>
               </div>
@@ -350,6 +351,17 @@
           <button class="mini-btn" data-close="modal-airgap" type="button">ESC</button>
         </div>
         <div id="airgap-details" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- TERMINATE CONFIRMATION MODAL (5-LAYER ZERO-TRUST GATE) -->
+    <div id="modal-kill" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Confirm Process Termination">
+      <div class="modal-card">
+        <div class="modal-head">
+          <span class="modal-title modal-title-crimson">CONFIRM TERMINATE · ZERO-TRUST KILL GATE</span>
+          <button class="mini-btn" data-close="modal-kill" type="button">ESC</button>
+        </div>
+        <div id="kill-modal-body" class="modal-body"></div>
       </div>
     </div>
 
