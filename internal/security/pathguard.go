@@ -193,5 +193,5 @@ func CapBody(s string, maxBytes int) (string, bool) {
 	for len(cut) > 0 && (cut[len(cut)-1]&0xC0) == 0x80 {
 		cut = cut[:len(cut)-1]
 	}
-	return cut + "\n… [truncated by AgentStalker memory cap]", true
+	return cut + "\n… [truncated by NullIris memory cap]", true
 }

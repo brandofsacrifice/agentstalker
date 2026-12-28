@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 func TestDeterministicIDs(t *testing.T) {
@@ -16,7 +16,7 @@ func TestDeterministicIDs(t *testing.T) {
 	if id1 != id2 {
 		t.Fatalf("expected deterministic rule ID, got %s vs %s", id1, id2)
 	}
-	if len(id1) != 11 || id1[:3] != "AS-" {
+	if len(id1) != 11 || id1[:3] != "NI-" {
 		t.Fatalf("unexpected ID format: %s", id1)
 	}
 	id3 := RuleFindingID("EXEC-002", "sess-1", "curl https://example.com | sh")
@@ -44,7 +44,7 @@ func TestResolveReopenAndReloadIfChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = mgr.Resolve(model.TriageResolution{
-		FindingID:  "AS-1234ABCD",
+		FindingID:  "NI-1234ABCD",
 		Status:     StatusResolved,
 		Note:       "Rotated token and scrubbed line",
 		ResolvedBy: "user",
@@ -54,7 +54,7 @@ func TestResolveReopenAndReloadIfChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !mgr.IsResolved("as-1234abcd") {
+	if !mgr.IsResolved("ni-1234abcd") {
 		t.Fatalf("expected case-insensitive resolution lookup")
 	}
 
@@ -67,33 +67,33 @@ func TestResolveReopenAndReloadIfChanged(t *testing.T) {
 		t.Fatalf("expected 1 persisted resolution, got %d", len(mgr2.List()))
 	}
 
-	// Simulate external update by agentstalker-triage skill.
+	// Simulate external update by nulliris-triage skill.
 	time.Sleep(15 * time.Millisecond)
 	if err := mgr2.Resolve(model.TriageResolution{
-		FindingID:  "AS-DEADBEEF",
+		FindingID:  "NI-DEADBEEF",
 		Status:     StatusFalsePositive,
 		Note:       "Unit test fixture",
-		ResolvedBy: "agentstalker-triage",
+		ResolvedBy: "nulliris-triage",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if !mgr.ReloadIfChanged() {
 		t.Fatalf("expected ReloadIfChanged to detect external write")
 	}
-	if !mgr.IsResolved("AS-DEADBEEF") {
-		t.Fatalf("expected AS-DEADBEEF after reload")
+	if !mgr.IsResolved("NI-DEADBEEF") {
+		t.Fatalf("expected NI-DEADBEEF after reload")
 	}
 
-	if err := mgr.Reopen("AS-1234ABCD"); err != nil {
+	if err := mgr.Reopen("NI-1234ABCD"); err != nil {
 		t.Fatal(err)
 	}
-	if mgr.IsResolved("AS-1234ABCD") {
-		t.Fatalf("expected AS-1234ABCD to be reopened")
+	if mgr.IsResolved("NI-1234ABCD") {
+		t.Fatalf("expected NI-1234ABCD to be reopened")
 	}
 
 	// Write open_findings snapshot.
 	snapPath := filepath.Join(dir, "open_findings.json")
-	if err := WriteOpenFindingsSnapshot(snapPath, []model.OpenFinding{{FindingID: "AS-1234ABCD", Kind: "security_rule", Severity: "high"}}); err != nil {
+	if err := WriteOpenFindingsSnapshot(snapPath, []model.OpenFinding{{FindingID: "NI-1234ABCD", Kind: "security_rule", Severity: "high"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(snapPath); err != nil {

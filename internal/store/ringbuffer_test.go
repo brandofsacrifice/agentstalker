@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/triage"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/triage"
 )
 
 func TestRingBufferBoundsAndQuery(t *testing.T) {

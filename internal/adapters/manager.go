@@ -6,10 +6,10 @@ import (
 	"regexp"
 	"sync"
 
-	"github.com/brandofsacrifice/agentstalker/internal/config"
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/security"
-	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/brandofsacrifice/nulliris/internal/config"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/security"
+	"github.com/brandofsacrifice/nulliris/internal/store"
 )
 
 // EmitFunc processes an event through redaction + deterministic risk rules before storing.

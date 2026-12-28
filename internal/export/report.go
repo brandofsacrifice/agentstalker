@@ -8,18 +8,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/security"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/security"
 )
 
-// DefaultDir returns the fixed safe export folder (%USERPROFILE%\Documents\AgentStalker-Reports).
+// DefaultDir returns the fixed safe export folder (%USERPROFILE%\Documents\NullIris-Reports).
 // JS callers can never specify arbitrary filesystem write targets.
 func DefaultDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "Documents", "AgentStalker-Reports"), nil
+	return filepath.Join(home, "Documents", "NullIris-Reports"), nil
 }
 
 // ReportPayload contains the exported redacted snapshot.
@@ -58,7 +58,7 @@ func WriteReport(format string, payload ReportPayload) (string, error) {
 	// Second-pass defense-in-depth secret redaction before touching disk.
 	body = security.Redact(body).Text
 
-	path := filepath.Join(dir, fmt.Sprintf("agentstalker-audit-%s.%s", ts, ext))
+	path := filepath.Join(dir, fmt.Sprintf("nulliris-audit-%s.%s", ts, ext))
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		return "", err
 	}
@@ -67,9 +67,9 @@ func WriteReport(format string, payload ReportPayload) (string, error) {
 
 func renderMarkdown(p ReportPayload) string {
 	var b strings.Builder
-	b.WriteString("# AgentStalker Redacted Audit Report\n\n")
+	b.WriteString("# NullIris Redacted Audit Report\n\n")
 	fmt.Fprintf(&b, "- **Generated:** `%s`\n", p.GeneratedAt)
-	fmt.Fprintf(&b, "- **Engine:** `AgentStalker v%s` (`0` listening ports, `0` LLM tokens spent)\n", p.Posture.EngineVersion)
+	fmt.Fprintf(&b, "- **Engine:** `NullIris v%s` (`0` listening ports, `0` LLM tokens spent)\n", p.Posture.EngineVersion)
 	fmt.Fprintf(&b, "- **CSP Mode:** `%s`\n", p.Posture.CSPMode)
 	fmt.Fprintf(&b, "- **Secrets Shielded (Session Total):** `%d`\n", p.Posture.SecretsRedactedTotal)
 	fmt.Fprintf(&b, "- **Events Exported:** `%d`\n\n", len(p.Events))

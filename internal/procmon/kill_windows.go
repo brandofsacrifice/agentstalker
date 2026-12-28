@@ -36,7 +36,7 @@ func (m *Monitor) IsArmed() bool {
 
 // TerminateTrackedProcess enforces a 5-layer zero-trust termination gate:
 //  1. Session-only arming must be enabled (defaults locked/read-only on launch).
-//  2. Self-protection rejects PID 0, AgentStalker itself, and its child processes.
+//  2. Self-protection rejects PID 0, NullIris itself, and its child processes.
 //  3. Strict allow-list: PID must exist in the latest tracked local agent/child snapshot.
 //  4. TOCTOU name verification: re-queries the live image path before calling TerminateProcess
 //     with unprivileged same-user rights ONLY (zero Admin / zero UAC / zero shell).
@@ -55,7 +55,7 @@ func (m *Monitor) TerminateTrackedProcess(pid uint32, expectedName string) (Term
 	// Layer 2: Self-protection
 	selfPID := uint32(os.Getpid())
 	if pid == 0 || pid == selfPID {
-		return TerminateResult{}, errors.New("refused: cannot terminate AgentStalker or system idle process")
+		return TerminateResult{}, errors.New("refused: cannot terminate NullIris or system idle process")
 	}
 
 	// Layer 3: Strict tracked agent allow-list

@@ -15,13 +15,13 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/brandofsacrifice/agentstalker/internal/adapters"
-	"github.com/brandofsacrifice/agentstalker/internal/analytics"
-	"github.com/brandofsacrifice/agentstalker/internal/export"
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/procmon"
-	"github.com/brandofsacrifice/agentstalker/internal/store"
-	"github.com/brandofsacrifice/agentstalker/internal/triage"
+	"github.com/brandofsacrifice/nulliris/internal/adapters"
+	"github.com/brandofsacrifice/nulliris/internal/analytics"
+	"github.com/brandofsacrifice/nulliris/internal/export"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/procmon"
+	"github.com/brandofsacrifice/nulliris/internal/store"
+	"github.com/brandofsacrifice/nulliris/internal/triage"
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 )
@@ -171,7 +171,7 @@ func Run(opts HostOptions) error {
 	opts.Store.SetSecurityMeta(styleHash, scriptHash, true, opts.DemoMode, opts.DevToolsEnabled)
 
 	hInst, _, _ := procGetModuleHandleW.Call(0)
-	className, _ := windows.UTF16PtrFromString("AgentStalkerHUDClass")
+	className, _ := windows.UTF16PtrFromString("NullIrisHUDClass")
 	winTitle, _ := windows.UTF16PtrFromString(opts.Title)
 
 	// Dark obsidian brush (#06090f -> BGR 0x000F0906) eliminates white flash on launch.
@@ -230,12 +230,12 @@ func Run(opts HostOptions) error {
 	_, _, _ = procShowWindow.Call(hwnd, swShowNormal)
 	_, _, _ = procUpdateWindow.Call(hwnd)
 
-	// Isolate WebView2 browser profile inside %LOCALAPPDATA%\AgentStalker\WebView2Data.
+	// Isolate WebView2 browser profile inside %LOCALAPPDATA%\NullIris\WebView2Data.
 	localAppData := os.Getenv("LOCALAPPDATA")
 	if localAppData == "" {
 		localAppData = os.TempDir()
 	}
-	dataPath := filepath.Join(localAppData, "AgentStalker", "WebView2Data")
+	dataPath := filepath.Join(localAppData, "NullIris", "WebView2Data")
 	_ = os.MkdirAll(dataPath, 0o700)
 
 	chromium := edge.NewChromium()
@@ -278,7 +278,7 @@ func Run(opts HostOptions) error {
 			return
 		}
 		if env := chromium.Environment(); env != nil {
-			if resp, rErr := env.CreateWebResourceResponse([]byte("Blocked by AgentStalker Offline UI Policy"), 403, "Forbidden", "Content-Type: text/plain"); rErr == nil {
+			if resp, rErr := env.CreateWebResourceResponse([]byte("Blocked by NullIris Offline UI Policy"), 403, "Forbidden", "Content-Type: text/plain"); rErr == nil {
 				defer resp.Release()
 				_ = args.PutResponse(resp)
 			}
@@ -488,7 +488,7 @@ func (h *hostState) handleIPC(raw string) {
 		h.adapters.Ingest(model.Event{
 			AgentType:    "custom",
 			SessionID:    "procmon-audit",
-			SessionTitle: "AgentStalker Audit Trail",
+			SessionTitle: "NullIris Audit Trail",
 			Kind:         model.KindSystem,
 			ToolName:     "kill-gate",
 			Title:        "Process controls " + stateTxt,
@@ -514,7 +514,7 @@ func (h *hostState) handleIPC(raw string) {
 			h.adapters.Ingest(model.Event{
 				AgentType:    "custom",
 				SessionID:    "procmon-audit",
-				SessionTitle: "AgentStalker Audit Trail",
+				SessionTitle: "NullIris Audit Trail",
 				Kind:         model.KindSystem,
 				ToolName:     "kill-gate",
 				Title:        fmt.Sprintf("Terminate REFUSED for PID %d (%s)", p.PID, p.Name),
@@ -526,7 +526,7 @@ func (h *hostState) handleIPC(raw string) {
 		h.adapters.Ingest(model.Event{
 			AgentType:    "custom",
 			SessionID:    "procmon-audit",
-			SessionTitle: "AgentStalker Audit Trail",
+			SessionTitle: "NullIris Audit Trail",
 			Kind:         model.KindSystem,
 			ToolName:     "kill-gate",
 			Title:        fmt.Sprintf("Terminated %s (PID %d · %s)", res.Name, res.PID, res.AgentFamily),
@@ -618,7 +618,7 @@ func (h *hostState) handleIPC(raw string) {
 			h.adapters.Ingest(model.Event{
 				AgentType:    "custom",
 				SessionID:    "procmon-audit",
-				SessionTitle: "AgentStalker Audit Trail",
+				SessionTitle: "NullIris Audit Trail",
 				Kind:         model.KindSystem,
 				ToolName:     "triage",
 				Title:        fmt.Sprintf("Triaged %s → %s", p.FindingID, p.Status),
@@ -660,7 +660,7 @@ func (h *hostState) handleIPC(raw string) {
 			h.adapters.Ingest(model.Event{
 				AgentType:    "custom",
 				SessionID:    "procmon-audit",
-				SessionTitle: "AgentStalker Audit Trail",
+				SessionTitle: "NullIris Audit Trail",
 				Kind:         model.KindSystem,
 				ToolName:     "triage",
 				Title:        fmt.Sprintf("Reopened finding %s", p.FindingID),

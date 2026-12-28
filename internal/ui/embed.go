@@ -42,8 +42,8 @@ func BuildHardenedHTML() (html string, styleHash string, scriptHash string, err 
 		"form-action 'none';"
 
 	out := string(tmplBytes)
-	out = strings.Replace(out, "<!--__AGENTSTALKER_CSP__-->", `<meta http-equiv="Content-Security-Policy" content="`+csp+`">`, 1)
-	out = strings.Replace(out, "/*__AGENTSTALKER_CSS__*/", string(cssBytes), 1)
-	out = strings.Replace(out, "/*__AGENTSTALKER_JS__*/", string(jsBytes), 1)
+	out = strings.Replace(out, "<!--__NULLIRIS_CSP__-->", `<meta http-equiv="Content-Security-Policy" content="`+csp+`">`, 1)
+	out = strings.Replace(out, "/*__NULLIRIS_CSS__*/", string(cssBytes), 1)
+	out = strings.Replace(out, "/*__NULLIRIS_JS__*/", string(jsBytes), 1)
 	return out, styleHash, scriptHash, nil
 }

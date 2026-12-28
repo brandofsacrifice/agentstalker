@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!--__AGENTSTALKER_CSP__-->
-  <title>AgentStalker</title>
-  <style>/*__AGENTSTALKER_CSS__*/</style>
+  <!--__NULLIRIS_CSP__-->
+  <title>NullIris</title>
+  <style>/*__NULLIRIS_CSS__*/</style>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -29,7 +29,7 @@
         </div>
         <div class="brand-text">
           <div class="brand-title-row">
-            <span class="brand-name">AGENT<span class="accent-cyan">STALKER</span></span>
+            <span class="brand-name">NULL<span class="accent-cyan">IRIS</span></span>
             <span id="demo-pill" class="mini-pill pill-violet hidden">DEMO</span>
           </div>
           <div id="status-whisper" class="status-whisper">All agents behaving. Suspiciously quiet...</div>
@@ -65,7 +65,7 @@
           <span id="kpi-redacted" class="kpi-val kpi-emerald">0 CLEAN</span>
           <span class="kpi-lbl">SECRETS ↗</span>
         </button>
-        <button id="kpi-btn-tokens" class="kpi-btn" type="button" title="Inspect observed agent token burn (AgentStalker spends 0)">
+        <button id="kpi-btn-tokens" class="kpi-btn" type="button" title="Inspect observed agent token burn (NullIris spends 0)">
           <span id="kpi-tokens" class="kpi-val">0</span>
           <span class="kpi-lbl">OBS TOK ↗</span>
         </button>
@@ -254,7 +254,7 @@
                   <button class="dtab" data-domain="operational" type="button">OPERATIONAL <span class="fcount" id="dc-op">0</span></button>
                   <button class="dtab" data-domain="all" type="button">ALL</button>
                 </div>
-                <button id="btn-handoff-all" class="triage-btn handoff hidden" type="button" title="Copy a batch prompt to triage all open findings with agentstalker-triage">HAND OFF ALL</button>
+                <button id="btn-handoff-all" class="triage-btn handoff hidden" type="button" title="Copy a batch prompt to triage all open findings with nulliris-triage">HAND OFF ALL</button>
               </div>
             </div>
             <div id="flagged-table" class="scroll-pad"></div>
@@ -397,7 +397,7 @@
     <div id="modal-tokens" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Observed Token Burn">
       <div class="modal-card modal-wide">
         <div class="modal-head">
-          <span class="modal-title modal-title-violet">OBSERVED TOKEN BURN · 0 SPENT BY AGENTSTALKER</span>
+          <span class="modal-title modal-title-violet">OBSERVED TOKEN BURN · 0 SPENT BY NULLIRIS</span>
           <button class="mini-btn" data-close="modal-tokens" type="button">ESC</button>
         </div>
         <div id="tokens-modal-body" class="modal-body"></div>
@@ -436,6 +436,6 @@
 
     <div id="toast" class="toast hidden" role="status"></div>
   </div>
-  <script>/*__AGENTSTALKER_JS__*/</script>
+  <script>/*__NULLIRIS_JS__*/</script>
 </body>
 </html>

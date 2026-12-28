@@ -30,7 +30,7 @@ type WatchRule struct {
 }
 
 // RemoteSource defines a pull-only, read-only remote log stream via the OS ssh binary.
-// No SSH private keys or passwords are ever stored inside AgentStalker.
+// No SSH private keys or passwords are ever stored inside NullIris.
 type RemoteSource struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -42,14 +42,14 @@ type RemoteSource struct {
 	Enabled   bool   `json:"enabled"`
 }
 
-// Config stores persistent local preferences for AgentStalker.
+// Config stores persistent local preferences for NullIris.
 type Config struct {
 	CustomSources []CustomSource `json:"custom_sources"`
 	RemoteSources []RemoteSource `json:"remote_sources,omitempty"`
 	WatchRules    []WatchRule    `json:"watch_rules"`
 }
 
-// Manager provides thread-safe read/write access to %APPDATA%\AgentStalker\config.json.
+// Manager provides thread-safe read/write access to %APPDATA%\NullIris\config.json.
 type Manager struct {
 	mu   sync.RWMutex
 	path string
@@ -126,13 +126,13 @@ func ValidateRemoteTarget(mode, raw string) (string, error) {
 	}
 }
 
-// DefaultPath returns %APPDATA%\AgentStalker\config.json (or OS user config dir equivalent).
+// DefaultPath returns %APPDATA%\NullIris\config.json (or OS user config dir equivalent).
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "AgentStalker", "config.json"), nil
+	return filepath.Join(dir, "NullIris", "config.json"), nil
 }
 
 // Load initializes a config manager from path (creating empty defaults if absent).

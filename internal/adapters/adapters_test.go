@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/store"
 )
 
 func TestAntigravityTranscriptParsingAndRedaction(t *testing.T) {

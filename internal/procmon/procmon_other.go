@@ -2,7 +2,7 @@
 
 package procmon
 
-import "github.com/brandofsacrifice/agentstalker/internal/model"
+import "github.com/brandofsacrifice/nulliris/internal/model"
 
 type Monitor struct{}
 

@@ -7,13 +7,13 @@ import (
 	"os"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/adapters"
-	"github.com/brandofsacrifice/agentstalker/internal/config"
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/procmon"
-	"github.com/brandofsacrifice/agentstalker/internal/store"
-	"github.com/brandofsacrifice/agentstalker/internal/triage"
-	"github.com/brandofsacrifice/agentstalker/internal/ui"
+	"github.com/brandofsacrifice/nulliris/internal/adapters"
+	"github.com/brandofsacrifice/nulliris/internal/config"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/procmon"
+	"github.com/brandofsacrifice/nulliris/internal/store"
+	"github.com/brandofsacrifice/nulliris/internal/triage"
+	"github.com/brandofsacrifice/nulliris/internal/ui"
 )
 
 const version = "0.13.0"
@@ -23,7 +23,7 @@ func main() {
 	demoMode := flag.Bool("demo", false, "Populate mock demo events (no local agents required)")
 	selfCheck := flag.Bool("self-check", false, "Run read-only local discovery + process radar headlessly and print summary")
 	triageList := flag.Bool("triage-list", false, "Scan local logs read-only, refresh open_findings.json, and print redacted JSON")
-	triageResolve := flag.String("triage-resolve", "", "Persist a resolution for the given finding ID (e.g. AS-1234ABCD)")
+	triageResolve := flag.String("triage-resolve", "", "Persist a resolution for the given finding ID (e.g. NI-1234ABCD)")
 	triageStatus := flag.String("triage-status", triage.StatusResolved, "Resolution status: resolved | false_positive | accepted_risk")
 	triageNote := flag.String("triage-note", "", "Optional plain-text resolution note (never include raw secrets)")
 	triageBy := flag.String("triage-by", "cli", "Actor recording the triage disposition")
@@ -32,7 +32,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("AgentStalker v%s (pure-Go, local-only, zero-token, 0 listening ports)\n", version)
+		fmt.Printf("NullIris v%s (pure-Go, local-only, zero-token, 0 listening ports)\n", version)
 		return
 	}
 
@@ -131,7 +131,7 @@ func main() {
 		counts := st.Counts()
 		posture := st.Posture()
 		sessions := st.Sessions()
-		fmt.Println("=== AgentStalker Self-Check ===")
+		fmt.Println("=== NullIris Self-Check ===")
 		fmt.Printf("version=%s\n", version)
 		fmt.Printf("listening_ports=%d (COM IPC only)\n", posture.ListeningPorts)
 		fmt.Printf("csp_style_hash=%s\n", styleHash)
@@ -179,7 +179,7 @@ func main() {
 	}
 
 	err = ui.Run(ui.HostOptions{
-		Title:           "AgentStalker — Zero-Token Local Agent HUD",
+		Title:           "NullIris — Zero-Token Local Agent HUD",
 		DevToolsEnabled: *devMode,
 		DemoMode:        *demoMode,
 		Store:           st,
@@ -188,7 +188,7 @@ func main() {
 		Triage:          triageMgr,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "AgentStalker error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "NullIris error: %v\n", err)
 		os.Exit(1)
 	}
 }

@@ -1,4 +1,4 @@
-module github.com/brandofsacrifice/agentstalker
+module github.com/brandofsacrifice/nulliris
 
 go 1.27.5
 

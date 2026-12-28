@@ -5,10 +5,10 @@ package ui
 import (
 	"fmt"
 
-	"github.com/brandofsacrifice/agentstalker/internal/adapters"
-	"github.com/brandofsacrifice/agentstalker/internal/procmon"
-	"github.com/brandofsacrifice/agentstalker/internal/store"
-	"github.com/brandofsacrifice/agentstalker/internal/triage"
+	"github.com/brandofsacrifice/nulliris/internal/adapters"
+	"github.com/brandofsacrifice/nulliris/internal/procmon"
+	"github.com/brandofsacrifice/nulliris/internal/store"
+	"github.com/brandofsacrifice/nulliris/internal/triage"
 )
 
 type HostOptions struct {
@@ -22,5 +22,5 @@ type HostOptions struct {
 }
 
 func Run(_ HostOptions) error {
-	return fmt.Errorf("AgentStalker native WebView2 host currently supports Windows; run with --self-check on this platform")
+	return fmt.Errorf("NullIris native WebView2 host currently supports Windows; run with --self-check on this platform")
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 func TestTerminateGateSafetyLayers(t *testing.T) {
@@ -24,8 +24,8 @@ func TestTerminateGateSafetyLayers(t *testing.T) {
 	// Arm controls for subsequent layer checks.
 	m.SetArmed(true)
 
-	// Layer 2: Self-protection refuses AgentStalker PID & PID 0.
-	if _, err := m.TerminateTrackedProcess(uint32(os.Getpid()), "agentstalker.exe"); err == nil || !strings.Contains(err.Error(), "refused") {
+	// Layer 2: Self-protection refuses NullIris PID & PID 0.
+	if _, err := m.TerminateTrackedProcess(uint32(os.Getpid()), "nulliris.exe"); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("expected self-PID refusal, got: %v", err)
 	}
 	if _, err := m.TerminateTrackedProcess(0, "System"); err == nil {

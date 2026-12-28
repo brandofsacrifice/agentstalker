@@ -8,7 +8,7 @@ import (
 )
 
 // hideCmdWindow prevents background ssh.exe processes from flashing a console
-// window when AgentStalker runs as a GUI executable (-H=windowsgui).
+// window when NullIris runs as a GUI executable (-H=windowsgui).
 func hideCmdWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 }

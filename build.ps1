@@ -10,9 +10,9 @@ Write-Host '[1/3] Running go vet...' -ForegroundColor Cyan
 Write-Host '[2/3] Running unit tests...' -ForegroundColor Cyan
 & $go test ./...
 
-Write-Host '[3/3] Building dist/agentstalker.exe (pure-Go, native WebView2 loader, zero go-winloader)...' -ForegroundColor Cyan
-& $go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o 'dist\agentstalker.exe' './cmd/agentstalker'
+Write-Host '[3/3] Building dist/nulliris.exe (pure-Go, native WebView2 loader, zero go-winloader)...' -ForegroundColor Cyan
+& $go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o 'dist\nulliris.exe' './cmd/nulliris'
 
-$item = Get-Item 'dist\agentstalker.exe'
+$item = Get-Item 'dist\nulliris.exe'
 $mb = [math]::Round($item.Length / 1MB, 2)
-Write-Host "Built dist\agentstalker.exe ($mb MB)" -ForegroundColor Green
+Write-Host "Built dist\nulliris.exe ($mb MB)" -ForegroundColor Green

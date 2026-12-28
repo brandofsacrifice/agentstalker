@@ -35,7 +35,7 @@ jobs:
             Write-Error "Forbidden listener call found:`n$($lst -join "`n")"
             exit 1
           }
-          $wl = go list -deps ./cmd/agentstalker | Select-String -Pattern 'go-winloader'
+          $wl = go list -deps ./cmd/nulliris | Select-String -Pattern 'go-winloader'
           if ($wl) {
             Write-Error "Forbidden go-winloader dependency linked:`n$($wl -join "`n")"
             exit 1
@@ -51,4 +51,4 @@ jobs:
       - name: Build GUI Binary
         env:
           CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o dist/agentstalker.exe ./cmd/agentstalker
+        run: go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o dist/nulliris.exe ./cmd/nulliris

@@ -1,7 +1,7 @@
 //go:build ignore
 
-// Pure-Go procedural generator for AgentStalker's multi-resolution Windows icon
-// (agentstalker.ico) and PE COFF resource file (rsrc_windows_amd64.syso).
+// Pure-Go procedural generator for NullIris's multi-resolution Windows icon
+// (nulliris.ico) and PE COFF resource file (rsrc_windows_amd64.syso).
 // Run from repo root: go run ./scripts/genicon.go
 package main
 
@@ -29,13 +29,13 @@ func main() {
 		pngs[i] = buf.Bytes()
 	}
 
-	outDir := filepath.Join("cmd", "agentstalker")
+	outDir := filepath.Join("cmd", "nulliris")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		panic(err)
 	}
 
 	icoBytes := buildICO(sizes, pngs)
-	icoPath := filepath.Join(outDir, "agentstalker.ico")
+	icoPath := filepath.Join(outDir, "nulliris.ico")
 	if err := os.WriteFile(icoPath, icoBytes, 0o644); err != nil {
 		panic(err)
 	}

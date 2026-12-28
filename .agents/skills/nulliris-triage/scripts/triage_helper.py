@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Zero-dependency SOC triage helper for AgentStalker.
+"""Zero-dependency SOC triage helper for NullIris.
 
-Reads %APPDATA%\\AgentStalker\\open_findings.json, masks secrets before displaying
+Reads %APPDATA%\\NullIris\\open_findings.json, masks secrets before displaying
 source lines, surgically scrubs confirmed secret lines while preserving JSONL validity,
-and atomically writes dispositions to %APPDATA%\\AgentStalker\\triage.json.
+and atomically writes dispositions to %APPDATA%\\NullIris\\triage.json.
 
 SECURITY INVARIANT: Never prints raw secret values to stdout or stderr.
 """
@@ -23,7 +23,7 @@ from typing import Any
 
 VALID_STATUSES = ("resolved", "false_positive", "accepted_risk")
 
-# Mirrors AgentStalker's 16 secret detectors (internal/security/redact.go).
+# Mirrors NullIris's 16 secret detectors (internal/security/redact.go).
 SECRET_RULES: list[tuple[str, re.Pattern[str], str]] = [
     (
         "PRIVATE_KEY_PEM",
@@ -89,17 +89,17 @@ FIXTURE_NEEDLES = (
 
 
 def config_dir() -> Path:
-    override = os.environ.get("AGENTSTALKER_CONFIG_DIR", "").strip()
+    override = os.environ.get("NULLIRIS_CONFIG_DIR", "").strip()
     if override:
         return Path(override)
     if os.name == "nt":
         appdata = os.environ.get("APPDATA", "")
         if appdata:
-            return Path(appdata) / "AgentStalker"
+            return Path(appdata) / "NullIris"
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
     if xdg:
-        return Path(xdg) / "AgentStalker"
-    return Path.home() / ".config" / "AgentStalker"
+        return Path(xdg) / "NullIris"
+    return Path.home() / ".config" / "NullIris"
 
 
 def shannon_entropy(val: str) -> float:
@@ -264,7 +264,7 @@ def cmd_list(_: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "ok": False,
-                    "error": f"No open_findings.json snapshot found at {snap_path}. Launch AgentStalker or run agentstalker.exe --triage-list first.",
+                    "error": f"No open_findings.json snapshot found at {snap_path}. Launch NullIris or run nulliris.exe --triage-list first.",
                     "resolved_count": len(resolved_ids),
                     "open_count": 0,
                     "findings": [],
@@ -450,7 +450,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         "finding_id": fid,
         "status": status,
         "note": args.note or "",
-        "resolved_by": args.by or "agentstalker-triage",
+        "resolved_by": args.by or "nulliris-triage",
         "resolved_at": now_iso,
         "rule_id": args.rule_id or "",
         "title": args.title or "",
@@ -486,7 +486,7 @@ def cmd_reopen(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="AgentStalker zero-dependency SOC triage helper")
+    p = argparse.ArgumentParser(description="NullIris zero-dependency SOC triage helper")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("list", help="List open findings from open_findings.json filtered against triage.json")
@@ -504,7 +504,7 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("finding_id")
     res.add_argument("--status", default="resolved", choices=VALID_STATUSES)
     res.add_argument("--note", default="")
-    res.add_argument("--by", default="agentstalker-triage")
+    res.add_argument("--by", default="nulliris-triage")
     res.add_argument("--rule-id", default="")
     res.add_argument("--title", default="")
     res.add_argument("--severity", default="")

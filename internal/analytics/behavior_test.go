@@ -3,7 +3,7 @@ package analytics
 import (
 	"testing"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 func TestComputeSessionDNA(t *testing.T) {

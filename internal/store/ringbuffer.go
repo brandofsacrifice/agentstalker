@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/security"
-	"github.com/brandofsacrifice/agentstalker/internal/triage"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/security"
+	"github.com/brandofsacrifice/nulliris/internal/triage"
 )
 
 type flaggedEntry struct {
@@ -805,7 +805,7 @@ func (s *Store) OpenFindings() []model.OpenFinding {
 			Severity:     string(model.RiskCritical),
 			RuleID:       h.RuleType,
 			Title:        "Cleartext " + h.Label + " detected in source log",
-			Summary:      "Raw credential pattern matched inside the source file (masked in AgentStalker UI, still present on disk).",
+			Summary:      "Raw credential pattern matched inside the source file (masked in NullIris UI, still present on disk).",
 			Advice:       "Store/rotate the credential in a password vault, scrub the raw value from the source line, then mark resolved.",
 			AgentType:    h.AgentType,
 			SessionID:    h.SessionID,

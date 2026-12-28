@@ -1,15 +1,15 @@
 ---
-name: agentstalker-triage
+name: nulliris-triage
 description: >-
-  SOC triage runbook for AgentStalker findings. Use this skill when the user asks to
+  SOC triage runbook for NullIris findings. Use this skill when the user asks to
   review, triage, clear, resolve, dismiss, or scrub open critical/high security alerts
-  or cleartext secret leaks flagged by AgentStalker (including "AS-XXXXXXXX" finding IDs
-  or prompts copied from AgentStalker's "HAND OFF TO AGENT" button).
+  or cleartext secret leaks flagged by NullIris (including "NI-XXXXXXXX" finding IDs
+  or prompts copied from NullIris's "HAND OFF TO AGENT" button).
 ---
 
-# AgentStalker SOC Triage
+# NullIris SOC Triage
 
-Walk the user through open **AgentStalker** findings like a fast, zero-bloat SOC triage queue — turning a pile of historical flags into **Inbox Zero** so every new alert stands out immediately.
+Walk the user through open **NullIris** findings like a fast, zero-bloat SOC triage queue — turning a pile of historical flags into **Inbox Zero** so every new alert stands out immediately.
 
 ## Hard Security Rules
 
@@ -25,11 +25,11 @@ Run the helper relative to this skill directory:
 ```powershell
 python3 "<skill-dir>/scripts/triage_helper.py" list
 ```
-- If no `open_findings.json` snapshot exists yet, tell the user to launch AgentStalker (or run `agentstalker.exe --triage-list`) once to generate it.
+- If no `open_findings.json` snapshot exists yet, tell the user to launch NullIris (or run `nulliris.exe --triage-list`) once to generate it.
 - Group and present findings concisely:
   1. **Open Cleartext Secret Leaks** (`kind: cleartext_secret`) — highest priority.
   2. **Open Critical / High Security Rule Flags** (`kind: security_rule`).
-- Always include the deterministic **`AS-XXXXXXXX`** finding ID and a clickable `file:///` line link when `source_path` and `source_line` are present, e.g. `[transcript.jsonl:L581](file:///C:/path/to/transcript.jsonl#L581)`.
+- Always include the deterministic **`NI-XXXXXXXX`** finding ID and a clickable `file:///` line link when `source_path` and `source_line` are present, e.g. `[transcript.jsonl:L581](file:///C:/path/to/transcript.jsonl#L581)`.
 
 ### 2. Inspect Safely (Zero Raw Secrets)
 To see context around a flagged line without leaking credentials:
@@ -47,14 +47,14 @@ For each `cleartext_secret` finding:
    python3 "<skill-dir>/scripts/triage_helper.py" scrub-line "<source_path>" <source_line> --confirm
    ```
 5. Verify the command reports `remaining_secret_hits=0`.
-6. Clear the finding so AgentStalker updates live to **Inbox Zero**:
+6. Clear the finding so NullIris updates live to **Inbox Zero**:
    ```powershell
    python3 "<skill-dir>/scripts/triage_helper.py" resolve <FINDING_ID> --status resolved --note "Credential vaulted/rotated and scrubbed from source line" --rule-id "<RULE_ID>" --source-path "<PATH>" --source-line <LINE>
    ```
 
 ### 4. Triage Security Rule Flags
 For each `security_rule` finding (`EXEC-*`, `NET-*`, `CRED-*`, `WATCH-*`, etc.):
-1. Summarize in **1–2 plain-English sentences** why AgentStalker flagged it and whether it looks like:
+1. Summarize in **1–2 plain-English sentences** why NullIris flagged it and whether it looks like:
    - **Intentional local action** → recommend `accepted_risk`
    - **False positive / doc / regex / test fixture** → recommend `false_positive`
    - **Real issue now fixed** → recommend `resolved`

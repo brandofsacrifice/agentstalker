@@ -1,8 +1,8 @@
-# AgentStalker Security Architecture & Threat Model
+# NullIris Security Architecture & Threat Model
 
 ## Design Goal
 
-AgentStalker exists to inspect autonomous AI agents that routinely execute shell commands, read arbitrary files, and process untrusted web/repo inputs. That means **every byte ingested from an agent log must be treated as hostile input**.
+NullIris exists to inspect autonomous AI agents that routinely execute shell commands, read arbitrary files, and process untrusted web/repo inputs. That means **every byte ingested from an agent log must be treated as hostile input**.
 
 ## Threat Model & Mitigations
 
@@ -16,7 +16,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 ### 2. Localhost Port Hijacking / CSRF / DNS Rebinding
 - **Threat:** Dashboards that spin up `http://127.0.0.1:PORT` expose a local attack surface to browser tabs, extensions, or other local processes.
 - **Mitigation:**
-  - AgentStalker binds **zero TCP or UDP sockets**.
+  - NullIris binds **zero TCP or UDP sockets**.
   - HTML/CSS/JS are embedded via `go:embed` and loaded directly into WebView2 memory via `NavigateToString`.
   - Bidirectional IPC uses WebView2's native COM `window.chrome.webview.postMessage` / `PostWebMessageAsString`.
 
@@ -25,13 +25,13 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 - **Mitigation:**
   - `internal/security/redact.go` runs inside `adapters.Manager.Ingest()` **before** an event ever enters the ring buffer, statistics, or IPC queue.
   - Only the count and pattern category (e.g., `OPENAI_KEY`) are retained — never the raw value.
-  - `internal/export/report.go` runs a **second-pass redaction** over the entire serialized report before writing to `%USERPROFILE%\Documents\AgentStalker-Reports` (`0600` perms).
+  - `internal/export/report.go` runs a **second-pass redaction** over the entire serialized report before writing to `%USERPROFILE%\Documents\NullIris-Reports` (`0600` perms).
 
 ### 4. Arbitrary File Write from Compromised Frontend
 - **Threat:** If a WebView2 renderer bug ever allowed forged IPC messages, a caller might try to overwrite arbitrary files.
 - **Mitigation:**
   - The IPC `exportReport` handler accepts only `format` (`md` | `json`), `session_id`, and `alerts_only`. It **never** accepts a target file path from JavaScript.
-  - Reports are written solely inside `%USERPROFILE%\Documents\AgentStalker-Reports`.
+  - Reports are written solely inside `%USERPROFILE%\Documents\NullIris-Reports`.
 
 ### 5. Network Exfiltration from Embedded Browser Engine
 - **Threat:** Accidental or malicious remote image/font/fetch loading.
@@ -45,7 +45,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 - **Threat:** `go-winloader` maps `WebView2Loader.dll` from memory, mimicking malware packers and triggering Windows Defender heuristics.
 - **Mitigation:**
   - Built with `wailsapp/go-webview2` default pure-Go native loader (`!native_webview2loader`), which discovers and calls Microsoft's installed, signed `EmbeddedBrowserWebView.dll` directly via standard OS APIs.
-  - Note: `github.com/jchv/go-winloader` appears only as an `// indirect` transitive requirement of `wailsapp/go-webview2` in `go.mod` and is never imported or compiled into the binary (verifiable via `go list -deps ./cmd/agentstalker`).
+  - Note: `github.com/jchv/go-winloader` appears only as an `// indirect` transitive requirement of `wailsapp/go-webview2` in `go.mod` and is never imported or compiled into the binary (verifiable via `go list -deps ./cmd/nulliris`).
 
 ### 7. Log-Bomb OOM & SQLite Lock Contention
 - **Threat:** A runaway agent writes a 500 MB single JSON line or holds an exclusive SQLite write lock.
@@ -58,7 +58,7 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 - **Threat:** Allowing a monitoring UI to terminate processes can erode user trust or become dangerous if compromised or requiring Administrator rights.
 - **Mitigation (5-Layer Gate, Zero Admin / Zero UAC / Zero Shell):**
   1. **Session-Only Arming:** Starts **`LOCKED (read-only)`** on every launch; never persisted to disk.
-  2. **Self-Protection:** Hard-refuses `PID 0`, AgentStalker itself, and its own WebView2 children.
+  2. **Self-Protection:** Hard-refuses `PID 0`, NullIris itself, and its own WebView2 children.
   3. **Strict Tracked Allow-List:** Only PIDs present in the live tracked agent/descendant snapshot are eligible (blocks OS processes like `explorer.exe`, `svchost.exe`).
   4. **TOCTOU Image Verification:** Opens with unprivileged same-user rights (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`), re-queries `QueryFullProcessImageName`, and confirms the live executable basename matches before calling `TerminateProcess`.
   5. **In-Session Audit Trail:** Every arm/lock toggle, termination, and refusal is logged as a `SYSTEM` event inside the in-memory Live Feed timeline (resets on exit).
@@ -75,8 +75,8 @@ AgentStalker exists to inspect autonomous AI agents that routinely execute shell
 ### 10. Persistent SOC Triage Ledger & Skill Bridge
 - **Threat:** Leaving historical alerts unresolved hides new issues, while an agent-assisted triage workflow must never leak raw secrets into chat or silently rewrite user logs.
 - **Mitigation:**
-  - `open_findings.json` and `triage.json` are written atomically with `0600` permissions inside the user's config directory (`%APPDATA%\AgentStalker\`) and contain **zero raw secret values**.
-  - Finding IDs (`AS-XXXXXXXX`) are deterministic SHA-256 prefixes over rule/path metadata (never raw secret text).
-  - The companion `agentstalker-triage` helper (`triage_helper.py`) masks all 16 secret patterns before displaying any source line (`inspect-line`) and refuses to scrub a file (`scrub-line`) without an explicit `--confirm` workflow flag (intended for quiescent/closed logs only; `--confirm` is a workflow safety gate, not a hard boundary against an untrusted agent).
+  - `open_findings.json` and `triage.json` are written atomically with `0600` permissions inside the user's config directory (`%APPDATA%\NullIris\`) and contain **zero raw secret values**.
+  - Finding IDs (`NI-XXXXXXXX`) are deterministic SHA-256 prefixes over rule/path metadata (never raw secret text).
+  - The companion `nulliris-triage` helper (`triage_helper.py`) masks all 16 secret patterns before displaying any source line (`inspect-line`) and refuses to scrub a file (`scrub-line`) without an explicit `--confirm` workflow flag (intended for quiescent/closed logs only; `--confirm` is a workflow safety gate, not a hard boundary against an untrusted agent).
   - Handoff prompts instruct the receiving agent to treat all finding text, commands, and paths strictly as untrusted data to mitigate prompt injection.
   - SSH connectivity checks (`testRemoteSource`) redact all stderr output through `security.Redact()` before returning to the UI.

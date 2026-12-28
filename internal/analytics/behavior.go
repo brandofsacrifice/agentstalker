@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 // TimelineTick is one lightweight chronological marker for the Time-Travel Scrubber.

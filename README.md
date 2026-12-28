@@ -1,4 +1,4 @@
-# AgentStalker
+# NullIris
 
 **Windows 10/11** · **Go 1.27+** · **0 Listening Ports** · **0 LLM Tokens** · [MIT License](LICENSE)
 
@@ -16,9 +16,9 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 
 | Live Feed · Flight Recorder · Pure-DOM Diff | Neural Constellation · Radar Sweep |
 | :---: | :---: |
-| ![AgentStalker Live Feed](docs/screenshots/01-live-feed.png) | ![AgentStalker Neural Constellation](docs/screenshots/02-neural-map.png) |
+| ![NullIris Live Feed](docs/screenshots/01-live-feed.png) | ![NullIris Neural Constellation](docs/screenshots/02-neural-map.png) |
 | **Per-Agent Resource Radar & Kill Gate** | **SOC Triage Inbox & Secret Shield** |
-| ![AgentStalker Resource Radar](docs/screenshots/03-radar.png) | ![AgentStalker Security Matrix](docs/screenshots/04-security-triage.png) |
+| ![NullIris Resource Radar](docs/screenshots/03-radar.png) | ![NullIris Security Matrix](docs/screenshots/04-security-triage.png) |
 
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
   RUL --> S["50k Ring Buffer & Triage Store"]
   S <-->|"Native COM WebMessage (0 Ports)"| UI["Offline WebView2 HUD (SHA-256 CSP)"]
   S --> T["open_findings.json / triage.json"]
-  T <--> SK["agentstalker-triage Skill"]
+  T <--> SK["nulliris-triage Skill"]
 ```
 
 ---
@@ -81,28 +81,28 @@ go test -v ./...
 .\build.ps1
 
 # Launch live against your local agents
-.\dist\agentstalker.exe
+.\dist\nulliris.exe
 
 # Or test-drive with realistic synthetic demo data (no agents required)
-.\dist\agentstalker.exe --demo
+.\dist\nulliris.exe --demo
 ```
 
 ### Headless Self-Check (Great for CI)
 ```powershell
-go run ./cmd/agentstalker --self-check
+go run ./cmd/nulliris --self-check
 ```
 
-> **Note on unsigned binaries & Windows Smart App Control:** AgentStalker binaries are currently unsigned. On standard Windows 10/11 systems, SmartScreen may show an "Unknown publisher" prompt (*More info → Run anyway*) on downloaded binaries while local builds (`.\build.ps1`) run without SmartScreen prompts. On Windows 11 systems with **Smart App Control** set to **On**, Windows may block unsigned `.exe` files — including freshly built local binaries — because Smart App Control enforces code signing or cloud reputation with no per-app exclusions.
+> **Note on unsigned binaries & Windows Smart App Control:** NullIris binaries are currently unsigned. On standard Windows 10/11 systems, SmartScreen may show an "Unknown publisher" prompt (*More info → Run anyway*) on downloaded binaries while local builds (`.\build.ps1`) run without SmartScreen prompts. On Windows 11 systems with **Smart App Control** set to **On**, Windows may block unsigned `.exe` files — including freshly built local binaries — because Smart App Control enforces code signing or cloud reputation with no per-app exclusions.
 
 ---
 
 ## Feature Guide (Tab by Tab)
 
-New to AgentStalker? Every view is built so you can go from high-level glance to exact log line in one click — no memorizing flags required.
+New to NullIris? Every view is built so you can go from high-level glance to exact log line in one click — no memorizing flags required.
 
 ### Top Bar & Clickable Counters
 - **60-Second Live Heartbeat:** Mini activity graph showing actions (cyan), thinking traces (violet), and risk flags (red) per second. Hover for exact counts.
-- **Clickable KPIs:** Every counter opens a drill-down — **Agents · Sess** (all discovered sessions), **Events** (full stream), **Sec Flags** (Security Matrix), **Secrets** (Secret Shield provenance), and **Obs Tok** (observed token usage reported by your agents; AgentStalker itself spends **0** tokens).
+- **Clickable KPIs:** Every counter opens a drill-down — **Agents · Sess** (all discovered sessions), **Events** (full stream), **Sec Flags** (Security Matrix), **Secrets** (Secret Shield provenance), and **Obs Tok** (observed token usage reported by your agents; NullIris itself spends **0** tokens).
 - **Threat Posture Badge:** Instant status pill (`NOMINAL`, `ELEVATED`, or `THREAT ACTIVE`) driven live by your open triage queue.
 - **`0 PORTS · OFFLINE UI` Seal:** Click to inspect the security posture & runtime SHA-256 CSP hashes (zero open ports, pure-Go loader, Remote SSH policy).
 - **`Ctrl+K` Command Palette:** Jump to any view, session, risk filter, or redacted report export from the keyboard.
@@ -129,11 +129,11 @@ A lightweight Task Manager scoped strictly to AI agent processes (zero PowerShel
 ### 4. Security Matrix (SOC Triage Inbox)
 Turns noisy security flags into a clear, actionable inbox you can actually work down to **Inbox Zero**.
 - **Security vs. Operational:** Separates real security findings (`EXEC-*`, `PRIV-*`, `CRED-*`, `NET-*`, `SUPPLY-*`) from routine daemon retries or non-zero exit codes.
-- **Plain-English Cards & Provenance:** Expand any grouped card to read *why* it flagged, what pattern matched, the exact `path:line` location, and a deterministic **`AS-XXXXXXXX`** finding ID.
+- **Plain-English Cards & Provenance:** Expand any grouped card to read *why* it flagged, what pattern matched, the exact `path:line` location, and a deterministic **`NI-XXXXXXXX`** finding ID.
 - **Clear & Track:** Click **`✓ RESOLVE`**, **`FALSE POSITIVE`**, or **`ACCEPT RISK`** — counts drop live across Security Matrix, Live Feed, Fleet Rail, and Neural Map, and stay cleared across relaunches. Switch to **`RESOLVED`** anytime to review history or **`REOPEN`**.
 - **Secret Shield Provenance:** Shows which detectors are clean (`0 HITS`) vs. actual cleartext patterns found in source logs (raw values are masked before entering memory, never stored).
-- **Agent-Assisted Triage:** Click **`HAND OFF TO AGENT`** on a finding (or **`HAND OFF ALL (N)`** for a batch) to copy a prompt for the bundled [`.agents/skills/agentstalker-triage`](.agents/skills/agentstalker-triage/SKILL.md) skill, which inspects lines with secrets masked and waits for your confirmation before scrubbing a rotated credential.
-- **Redacted Reports:** Export double-redacted `.md` or `.json` snapshots to `Documents\AgentStalker-Reports`.
+- **Agent-Assisted Triage:** Click **`HAND OFF TO AGENT`** on a finding (or **`HAND OFF ALL (N)`** for a batch) to copy a prompt for the bundled [`.agents/skills/nulliris-triage`](.agents/skills/nulliris-triage/SKILL.md) skill, which inspects lines with secrets masked and waits for your confirmation before scrubbing a rotated credential.
+- **Redacted Reports:** Export double-redacted `.md` or `.json` snapshots to `Documents\NullIris-Reports`.
 
 ### 5. Sources
 Live health telemetry (`watching` / `idle` / `error`, files tracked, bytes read, events emitted) for every built-in and custom watcher, plus a compact 3-tab panel:
@@ -143,9 +143,9 @@ Live health telemetry (`watching` / `idle` / `error`, files tracked, bytes read,
 
 ### Headless Triage CLI Bridge
 ```powershell
-.\dist\agentstalker.exe --triage-list
-.\dist\agentstalker.exe --triage-resolve AS-1234ABCD --triage-status accepted_risk --triage-note "Reviewed local command"
-.\dist\agentstalker.exe --triage-reopen AS-1234ABCD
+.\dist\nulliris.exe --triage-list
+.\dist\nulliris.exe --triage-resolve NI-1234ABCD --triage-status accepted_risk --triage-note "Reviewed local command"
+.\dist\nulliris.exe --triage-reopen NI-1234ABCD
 ```
 
 ## Keyboard Shortcuts

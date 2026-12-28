@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 var detectorCatalog = []model.DetectorInfo{

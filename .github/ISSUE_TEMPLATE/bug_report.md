@@ -8,7 +8,7 @@ labels: bug
 What happened, and what did you expect to happen?
 
 ## Environment
-- AgentStalker version: (`agentstalker.exe --version`)
+- NullIris version: (`nulliris.exe --version`)
 - OS / Windows build:
 - Agent source(s) affected (Antigravity / Codex / Claude Code / GrokBot / Remote SSH / Custom):
 

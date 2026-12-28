@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brandofsacrifice/agentstalker/internal/config"
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/store"
+	"github.com/brandofsacrifice/nulliris/internal/config"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/store"
 )
 
 func TestBuildSSHArgsHardeningAndHomeExpansion(t *testing.T) {
@@ -115,7 +115,7 @@ func TestBuildSSHTestArgsAndRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, must := range []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "test -r", "agentstalker-ok"} {
+	for _, must := range []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "test -r", "nulliris-ok"} {
 		if !strings.Contains(joined, must) {
 			t.Fatalf("expected %q in SSH test args: %s", must, joined)
 		}

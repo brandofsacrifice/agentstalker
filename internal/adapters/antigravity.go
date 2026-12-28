@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/security"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/security"
 	_ "modernc.org/sqlite"
 )
 

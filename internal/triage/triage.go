@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 const (
@@ -34,22 +34,22 @@ type openFindingsFile struct {
 	Findings    []model.OpenFinding `json:"findings"`
 }
 
-// DefaultPath returns %APPDATA%\AgentStalker\triage.json (or OS user config dir equivalent).
+// DefaultPath returns %APPDATA%\NullIris\triage.json (or OS user config dir equivalent).
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "AgentStalker", "triage.json"), nil
+	return filepath.Join(dir, "NullIris", "triage.json"), nil
 }
 
-// OpenFindingsPath returns %APPDATA%\AgentStalker\open_findings.json.
+// OpenFindingsPath returns %APPDATA%\NullIris\open_findings.json.
 func OpenFindingsPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "AgentStalker", "open_findings.json"), nil
+	return filepath.Join(dir, "NullIris", "open_findings.json"), nil
 }
 
 // NormalizeStatus validates and normalizes a triage disposition status string.
@@ -74,14 +74,14 @@ func RuleFindingID(ruleID, sessionID, cmdOrTitle string) string {
 		norm = norm[:60]
 	}
 	sum := sha256.Sum256([]byte("RULE|" + ruleID + "|" + sessionID + "|" + norm))
-	return "AS-" + strings.ToUpper(hex.EncodeToString(sum[:4]))
+	return "NI-" + strings.ToUpper(hex.EncodeToString(sum[:4]))
 }
 
 // SecretFindingID returns a stable, deterministic finding ID for a redacted secret hit.
 func SecretFindingID(ruleType, sessionID, sourcePath string, sourceLine int) string {
 	cleanPath := strings.ToLower(filepath.Clean(sourcePath))
 	sum := sha256.Sum256([]byte("SECRET|" + ruleType + "|" + sessionID + "|" + cleanPath + "|" + strconv.Itoa(sourceLine)))
-	return "AS-" + strings.ToUpper(hex.EncodeToString(sum[:4]))
+	return "NI-" + strings.ToUpper(hex.EncodeToString(sum[:4]))
 }
 
 // Manager provides thread-safe, persistent access to triage.json with live reload detection.
@@ -128,7 +128,7 @@ func (m *Manager) Path() string {
 	return m.path
 }
 
-// ReloadIfChanged checks file mtime/size so external edits by the agentstalker-triage
+// ReloadIfChanged checks file mtime/size so external edits by the nulliris-triage
 // skill sync into the running desktop HUD without polling contents unnecessarily.
 func (m *Manager) ReloadIfChanged() bool {
 	if m == nil || m.path == "" {

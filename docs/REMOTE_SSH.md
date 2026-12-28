@@ -1,9 +1,9 @@
 # Remote SSH Watchers (Pull-Only VPS Monitoring)
 
-AgentStalker can monitor remote Linux agents (such as **Hermes**, systemd services, or any JSONL/log-producing agent on a VPS) **without opening any inbound ports**, **without running an agent daemon on the server**, and **without storing SSH keys or passwords** inside AgentStalker.
+NullIris can monitor remote Linux agents (such as **Hermes**, systemd services, or any JSONL/log-producing agent on a VPS) **without opening any inbound ports**, **without running an agent daemon on the server**, and **without storing SSH keys or passwords** inside NullIris.
 
 ## How It Works
-- **Pull-only over OS `ssh`:** AgentStalker executes your existing system `ssh` binary directly (`exec.CommandContext`, no local shell, hidden console window on Windows).
+- **Pull-only over OS `ssh`:** NullIris executes your existing system `ssh` binary directly (`exec.CommandContext`, no local shell, hidden console window on Windows).
 - **Hardened SSH flags (always enforced):**
   - `-T -n` (no TTY allocation, no stdin)
   - `BatchMode=yes` (never prompts for passwords)
@@ -25,10 +25,10 @@ Streams a single systemd unit with `journalctl -u '<unit>' -n 120 -f -o json --n
 For maximum least-privilege isolation on a VPS, create a dedicated SSH key with **no shell access** and pin it in the server's `~/.ssh/authorized_keys`:
 
 ```text
-restrict,no-agent-forwarding,no-pty,no-port-forwarding,command="tail -n 120 -F -- /home/agent/.hermes/logs/agent.log" ssh-ed25519 AAAA... agentstalker-ro
+restrict,no-agent-forwarding,no-pty,no-port-forwarding,command="tail -n 120 -F -- /home/agent/.hermes/logs/agent.log" ssh-ed25519 AAAA... nulliris-ro
 ```
 
-Then configure the watcher in **5 SOURCES** (or `%APPDATA%\AgentStalker\config.json`) with `mode: "forced"` and leave **Remote Path / Unit** blank. Even if the monitoring machine were compromised, that key can do literally nothing except stream that single log file.
+Then configure the watcher in **5 SOURCES** (or `%APPDATA%\NullIris\config.json`) with `mode: "forced"` and leave **Remote Path / Unit** blank. Even if the monitoring machine were compromised, that key can do literally nothing except stream that single log file.
 
 ## Example `config.json` Entry
 ```json

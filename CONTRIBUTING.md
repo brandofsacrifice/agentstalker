@@ -1,6 +1,6 @@
-# Contributing to AgentStalker
+# Contributing to NullIris
 
-Thank you for helping improve **AgentStalker**.
+Thank you for helping improve **NullIris**.
 
 ## Development Setup
 
@@ -15,10 +15,10 @@ go vet ./...
 go test -v ./...
 
 # Build single stripped Windows executable
-go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o dist/agentstalker.exe ./cmd/agentstalker
+go build -trimpath -ldflags="-H=windowsgui -s -w -buildid=" -o dist/nulliris.exe ./cmd/nulliris
 
 # Launch with mock data
-.\dist\agentstalker.exe --demo
+.\dist\nulliris.exe --demo
 ```
 
 ## Mandatory Security Invariants

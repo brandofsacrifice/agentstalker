@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 // CustomWatchRule is a compiled user-defined local trigger rule.

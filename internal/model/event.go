@@ -93,7 +93,7 @@ type TriageResolution struct {
 }
 
 // OpenFinding represents one unresolved security rule or cleartext-secret finding
-// exported to open_findings.json for the agentstalker-triage companion skill.
+// exported to open_findings.json for the nulliris-triage companion skill.
 type OpenFinding struct {
 	FindingID    string `json:"finding_id"`
 	Kind         string `json:"kind"` // "security_rule" | "cleartext_secret"

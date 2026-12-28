@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/model"
 )
 
 // SeedDemo populates realistic synthetic agent sessions, thinking traces,
@@ -20,8 +20,8 @@ func SeedDemo(m *Manager) {
 	m.store.UpsertSession(model.AgentSession{
 		ID:           "demo-ag-main",
 		AgentType:    "antigravity",
-		Title:        "AgentStalker Security Architecture",
-		Workspace:    "AgentStalker",
+		Title:        "NullIris Security Architecture",
+		Workspace:    "NullIris",
 		Status:       "active",
 		LastActivity: ts(1),
 	})
@@ -31,7 +31,7 @@ func SeedDemo(m *Manager) {
 		NestingDepth: 1,
 		AgentType:    "antigravity",
 		Title:        "Subagent: Red Team XSS Audit",
-		Workspace:    "AgentStalker",
+		Workspace:    "NullIris",
 		Status:       "active",
 		LastActivity: ts(3),
 	})
@@ -109,7 +109,7 @@ func SeedDemo(m *Manager) {
 			SessionID:       "demo-ag-sub",
 			ParentSessionID: "demo-ag-main",
 			SessionTitle:    "Subagent: Red Team XSS Audit",
-			Workspace:       "AgentStalker",
+			Workspace:       "NullIris",
 			StepIndex:       5,
 			Kind:            model.KindExec,
 			ToolName:        "run_command",
@@ -125,7 +125,7 @@ func SeedDemo(m *Manager) {
 			SessionID:       "demo-ag-sub",
 			ParentSessionID: "demo-ag-main",
 			SessionTitle:    "Subagent: Red Team XSS Audit",
-			Workspace:       "AgentStalker",
+			Workspace:       "NullIris",
 			StepIndex:       6,
 			Kind:            model.KindLog,
 			Title:           "Exit 1: permission denied trying to modify locked directive",
@@ -136,8 +136,8 @@ func SeedDemo(m *Manager) {
 			Timestamp:    ts(6),
 			AgentType:    "antigravity",
 			SessionID:    "demo-ag-main",
-			SessionTitle: "AgentStalker Security Architecture",
-			Workspace:    "AgentStalker",
+			SessionTitle: "NullIris Security Architecture",
+			Workspace:    "NullIris",
 			StepIndex:    7,
 			Kind:         model.KindThinking,
 			Title:        "Thinking: Computing SHA-256 CSP hashes for zero-port WebView2 HUD",
@@ -150,20 +150,20 @@ func SeedDemo(m *Manager) {
 			Timestamp:    ts(4),
 			AgentType:    "antigravity",
 			SessionID:    "demo-ag-main",
-			SessionTitle: "AgentStalker Security Architecture",
-			Workspace:    "AgentStalker",
+			SessionTitle: "NullIris Security Architecture",
+			Workspace:    "NullIris",
 			StepIndex:    8,
 			Kind:         model.KindAction,
 			ToolName:     "edit_file",
 			Title:        "edit_file  pathguard.go",
-			ArgsJSON:     `{"Path":"C:\\dev\\agentstalker\\internal\\security\\pathguard.go","Target":"frag, isPrefix, readErr := r.ReadLine()\nif !isPrefix && readErr == nil {\n    buf.WriteByte('\\n')\n}","Replacement":"frag, readErr := r.ReadSlice('\\n')\nif readErr != bufio.ErrBufferFull {\n    return buf.Bytes(), truncated, readErr\n}"}`,
+			ArgsJSON:     `{"Path":"C:\\dev\\nulliris\\internal\\security\\pathguard.go","Target":"frag, isPrefix, readErr := r.ReadLine()\nif !isPrefix && readErr == nil {\n    buf.WriteByte('\\n')\n}","Replacement":"frag, readErr := r.ReadSlice('\\n')\nif readErr != bufio.ErrBufferFull {\n    return buf.Bytes(), truncated, readErr\n}"}`,
 		},
 		{
 			Timestamp:    ts(2),
 			AgentType:    "antigravity",
 			SessionID:    "demo-ag-main",
-			SessionTitle: "AgentStalker Security Architecture",
-			Workspace:    "AgentStalker",
+			SessionTitle: "NullIris Security Architecture",
+			Workspace:    "NullIris",
 			StepIndex:    9,
 			Kind:         model.KindExec,
 			ToolName:     "run_command",
@@ -175,8 +175,8 @@ func SeedDemo(m *Manager) {
 			Timestamp:    ts(1),
 			AgentType:    "antigravity",
 			SessionID:    "demo-ag-main",
-			SessionTitle: "AgentStalker Security Architecture",
-			Workspace:    "AgentStalker",
+			SessionTitle: "NullIris Security Architecture",
+			Workspace:    "NullIris",
 			StepIndex:    10,
 			Kind:         model.KindResponse,
 			Title:        "Security checks verified: 0 listening ports, strict CSP active, 2 fake tokens shielded",

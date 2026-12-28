@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/config"
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/security"
+	"github.com/brandofsacrifice/nulliris/internal/config"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/security"
 )
 
 var (
@@ -29,7 +29,7 @@ var (
 
 // RemoteSSHAdapter streams remote read-only agent logs via the OS ssh binary.
 // It is strictly pull-only, opens zero listening ports, stores zero SSH keys/passwords,
-// and routes every line through AgentStalker's mandatory redaction and rules pipeline.
+// and routes every line through NullIris's mandatory redaction and rules pipeline.
 type RemoteSSHAdapter struct {
 	src    config.RemoteSource
 	emit   EmitFunc
@@ -155,12 +155,12 @@ func BuildSSHTestArgs(src config.RemoteSource) ([]string, error) {
 	case "file":
 		if strings.HasPrefix(target, "~/") {
 			rest := strings.TrimPrefix(target, "~/")
-			args = append(args, fmt.Sprintf(`test -r "$HOME/"'%s' && echo agentstalker-ok`, rest))
+			args = append(args, fmt.Sprintf(`test -r "$HOME/"'%s' && echo nulliris-ok`, rest))
 		} else {
-			args = append(args, fmt.Sprintf(`test -r '%s' && echo agentstalker-ok`, target))
+			args = append(args, fmt.Sprintf(`test -r '%s' && echo nulliris-ok`, target))
 		}
 	case "journald":
-		args = append(args, fmt.Sprintf(`journalctl -u '%s' -n 1 --no-pager >/dev/null && echo agentstalker-ok`, target))
+		args = append(args, fmt.Sprintf(`journalctl -u '%s' -n 1 --no-pager >/dev/null && echo nulliris-ok`, target))
 	case "forced":
 		// Forced-command key streams immediately; TestSSHConnection cancels after 2.5s.
 	}
@@ -236,7 +236,7 @@ func TestSSHConnection(ctx context.Context, src config.RemoteSource) (string, er
 		}
 		return "", errors.New(security.Redact(msg).Text)
 	}
-	if strings.Contains(stdoutBuf.String(), "agentstalker-ok") {
+	if strings.Contains(stdoutBuf.String(), "nulliris-ok") {
 		return "Connected · remote target is readable.", nil
 	}
 	return "SSH connected.", nil

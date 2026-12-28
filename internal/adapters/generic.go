@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brandofsacrifice/agentstalker/internal/config"
-	"github.com/brandofsacrifice/agentstalker/internal/model"
-	"github.com/brandofsacrifice/agentstalker/internal/security"
+	"github.com/brandofsacrifice/nulliris/internal/config"
+	"github.com/brandofsacrifice/nulliris/internal/model"
+	"github.com/brandofsacrifice/nulliris/internal/security"
 )
 
 // GenericAdapter tails any user-registered *.jsonl or *.log file/glob read-only.
