@@ -92,7 +92,7 @@ go test -v ./...
 go run ./cmd/agentstalker --self-check
 ```
 
-> **Note on unsigned prebuilt binaries:** Release binaries on GitHub are currently unsigned (published with `SHA256SUMS.txt`). On downloaded `.exe` files, Windows SmartScreen may show an "Unknown publisher" warning, and Windows 11 machines with **Smart App Control** enabled may block unsigned downloads until code signing is added. Building from source (`.\build.ps1`) runs locally with no prompts.
+> **Note on unsigned binaries & Windows Smart App Control:** AgentStalker binaries are currently unsigned. On standard Windows 10/11 systems, SmartScreen may show an "Unknown publisher" prompt (*More info → Run anyway*) on downloaded binaries while local builds (`.\build.ps1`) run without SmartScreen prompts. On Windows 11 systems with **Smart App Control** set to **On**, Windows may block unsigned `.exe` files — including freshly built local binaries — because Smart App Control enforces code signing or cloud reputation with no per-app exclusions.
 
 ---
 
@@ -104,7 +104,7 @@ New to AgentStalker? Every view is built so you can go from high-level glance to
 - **60-Second Live Heartbeat:** Mini activity graph showing actions (cyan), thinking traces (violet), and risk flags (red) per second. Hover for exact counts.
 - **Clickable KPIs:** Every counter opens a drill-down — **Agents · Sess** (all discovered sessions), **Events** (full stream), **Sec Flags** (Security Matrix), **Secrets** (Secret Shield provenance), and **Obs Tok** (observed token usage reported by your agents; AgentStalker itself spends **0** tokens).
 - **Threat Posture Badge:** Instant status pill (`NOMINAL`, `ELEVATED`, or `THREAT ACTIVE`) driven live by your open triage queue.
-- **`0 PORTS · OFFLINE UI` Seal:** Click to inspect the live self-audit (CSP SHA-256 hashes, zero open ports, pure-Go loader, Remote SSH policy).
+- **`0 PORTS · OFFLINE UI` Seal:** Click to inspect the security posture & runtime SHA-256 CSP hashes (zero open ports, pure-Go loader, Remote SSH policy).
 - **`Ctrl+K` Command Palette:** Jump to any view, session, risk filter, or redacted report export from the keyboard.
 
 ### 1. Live Feed
