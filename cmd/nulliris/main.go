@@ -9,6 +9,7 @@ import (
 
 	"github.com/brandofsacrifice/nulliris/internal/adapters"
 	"github.com/brandofsacrifice/nulliris/internal/config"
+	"github.com/brandofsacrifice/nulliris/internal/guard"
 	"github.com/brandofsacrifice/nulliris/internal/model"
 	"github.com/brandofsacrifice/nulliris/internal/procmon"
 	"github.com/brandofsacrifice/nulliris/internal/store"
@@ -16,7 +17,21 @@ import (
 	"github.com/brandofsacrifice/nulliris/internal/ui"
 )
 
-const version = "0.13.0"
+const version = "0.14.0"
+
+// runGuard exits 1 on failure, which Claude Code reports without blocking the call.
+// Users who prefer to fail closed can set "onFailure": "block" on the hook.
+func runGuard(mode string) {
+	if cfgPath, err := config.DefaultPath(); err == nil {
+		if cfg, err := config.Load(cfgPath); err == nil {
+			adapters.NewManager(nil, cfg).SyncWatchRules()
+		}
+	}
+	if err := guard.Run(mode, os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "nulliris guard: %v\n", err)
+		os.Exit(1)
+	}
+}
 
 func main() {
 	attachParentConsole(os.Args[1:])
@@ -30,11 +45,18 @@ func main() {
 	triageNote := flag.String("triage-note", "", "Optional plain-text resolution note (never include raw secrets)")
 	triageBy := flag.String("triage-by", "cli", "Actor recording the triage disposition")
 	triageReopen := flag.String("triage-reopen", "", "Reopen a previously resolved finding ID")
+	noAlerts := flag.Bool("no-alerts", false, "Disable Windows notifications for new critical findings")
+	guardMode := flag.String("guard", "", "Claude Code PreToolUse hook: read a tool call on stdin and ask | deny if it is critical")
 	showVersion := flag.Bool("version", false, "Print version and security architecture info")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("NullIris v%s (pure-Go, local-only, zero-token, 0 listening ports)\n", version)
+		return
+	}
+
+	if *guardMode != "" {
+		runGuard(*guardMode)
 		return
 	}
 
@@ -188,6 +210,7 @@ func main() {
 		Adapters:        mgr,
 		Radar:           radar,
 		Triage:          triageMgr,
+		Alerts:          !*noAlerts,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "NullIris error: %v\n", err)

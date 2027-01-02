@@ -1,15 +1,15 @@
 ---
 name: nulliris-triage
 description: >-
-  SOC triage runbook for NullIris findings. Use this skill when the user asks to
+  Triage runbook for NullIris findings. Use this skill when the user asks to
   review, triage, clear, resolve, dismiss, or scrub open critical/high security alerts
   or cleartext secret leaks flagged by NullIris (including "NI-XXXXXXXX" finding IDs
   or prompts copied from NullIris's "HAND OFF TO AGENT" button).
 ---
 
-# NullIris SOC Triage
+# NullIris Triage
 
-Walk the user through open **NullIris** findings like a fast, zero-bloat SOC triage queue — turning a pile of historical flags into **Inbox Zero** so every new alert stands out immediately.
+Walk the user through open **NullIris** findings like a fast triage queue — turning a pile of historical flags into **Inbox Zero** so every new alert stands out immediately.
 
 ## Hard Security Rules
 

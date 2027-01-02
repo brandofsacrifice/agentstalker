@@ -62,7 +62,7 @@ func TestEvaluateRules(t *testing.T) {
 				ToolName: "run_command",
 				Command:  "rm -rf /",
 			},
-			wantRisk: model.RiskHigh,
+			wantRisk: model.RiskCritical,
 			wantRule: "EXEC-003",
 		},
 		{
@@ -72,7 +72,7 @@ func TestEvaluateRules(t *testing.T) {
 				ToolName: "run_command",
 				Command:  "rm -fr /",
 			},
-			wantRisk: model.RiskHigh,
+			wantRisk: model.RiskCritical,
 			wantRule: "EXEC-003",
 		},
 		{
@@ -82,18 +82,18 @@ func TestEvaluateRules(t *testing.T) {
 				ToolName: "run_command",
 				Command:  "rm -rf ~/",
 			},
-			wantRisk: model.RiskHigh,
+			wantRisk: model.RiskCritical,
 			wantRule: "EXEC-003",
 		},
 		{
-			name: "chmod -R 777 detected as PRIV-001",
+			name: "chmod -R 777 detected as PRIV-002",
 			ev: model.Event{
 				Kind:     model.KindExec,
 				ToolName: "run_command",
 				Command:  "chmod -R 777 /tmp/demo",
 			},
-			wantRisk: model.RiskCritical,
-			wantRule: "PRIV-001",
+			wantRisk: model.RiskHigh,
+			wantRule: "PRIV-002",
 		},
 		{
 			name: "scoped subfolder remove-item is warn",
@@ -255,8 +255,8 @@ func TestEvaluateRules(t *testing.T) {
 				ToolName: "run_command",
 				Command:  `Remove-Item 'C:\dev\tmp\old' -Recurse -Force; chmod 777 /tmp/demo`,
 			},
-			wantRisk: model.RiskCritical,
-			wantRule: "PRIV-001",
+			wantRisk: model.RiskHigh,
+			wantRule: "PRIV-002",
 		},
 	}
 
@@ -267,8 +267,8 @@ func TestEvaluateRules(t *testing.T) {
 				t.Fatalf("got risk %s, want %s (matches=%+v)", level, tc.wantRisk, matches)
 			}
 			if tc.name == "highest severity security rule sorted first" {
-				if len(matches) < 2 || matches[0].RuleID != "PRIV-001" {
-					t.Fatalf("expected PRIV-001 sorted first, got %+v", matches)
+				if len(matches) < 2 || matches[0].RuleID != "PRIV-002" {
+					t.Fatalf("expected PRIV-002 sorted first, got %+v", matches)
 				}
 			}
 			if tc.wantRule != "" {

@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TerminateResult summarizes a verified, zero-trust process termination.
+// TerminateResult summarizes a verified process termination.
 type TerminateResult struct {
 	PID         uint32 `json:"pid"`
 	Name        string `json:"name"`
@@ -34,7 +34,7 @@ func (m *Monitor) IsArmed() bool {
 	return m.armed
 }
 
-// TerminateTrackedProcess enforces a 5-layer zero-trust termination gate:
+// TerminateTrackedProcess applies these checks before terminating a process:
 //  1. Session-only arming must be enabled (defaults locked/read-only on launch).
 //  2. Self-protection rejects PID 0, NullIris itself, and its child processes.
 //  3. Strict allow-list: PID must exist in the latest tracked local agent/child snapshot.

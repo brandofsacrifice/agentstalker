@@ -54,9 +54,9 @@ NullIris exists to inspect autonomous AI agents that routinely execute shell com
   - Ring buffer is strictly bounded at `50,000` events.
   - Antigravity's SQLite DB is opened strictly read-only (`?mode=ro&_pragma=busy_timeout(1500)&_pragma=query_only(ON)`).
 
-### 8. Scoped Zero-Trust Process Termination Gate
+### 8. Process Termination Checks
 - **Threat:** Allowing a monitoring UI to terminate processes can erode user trust or become dangerous if compromised or requiring Administrator rights.
-- **Mitigation (5-Layer Gate, Zero Admin / Zero UAC / Zero Shell):**
+- **Mitigation (no admin rights, no UAC prompt, no shell):**
   1. **Session-Only Arming:** Starts **`LOCKED (read-only)`** on every launch; never persisted to disk.
   2. **Self-Protection:** Hard-refuses `PID 0`, NullIris itself, and its own WebView2 children.
   3. **Strict Tracked Allow-List:** Only PIDs present in the live tracked agent/descendant snapshot are eligible (blocks OS processes like `explorer.exe`, `svchost.exe`).
@@ -72,7 +72,7 @@ NullIris exists to inspect autonomous AI agents that routinely execute shell com
   - Supports `forced` mode so users can pin a dedicated server-side `authorized_keys` key with `restrict,command="..."` for zero shell access.
   - Every remote line is capped at `512 KB` and passes through the exact same `security.Redact()` + `security.EvaluateRules()` pipeline as local transcripts.
 
-### 10. Persistent SOC Triage Ledger & Skill Bridge
+### 10. Persistent Triage Ledger & Skill Bridge
 - **Threat:** Leaving historical alerts unresolved hides new issues, while an agent-assisted triage workflow must never leak raw secrets into chat or silently rewrite user logs.
 - **Mitigation:**
   - `open_findings.json` and `triage.json` are written atomically with `0600` permissions inside the user's config directory (`%APPDATA%\NullIris\`) and contain **zero raw secret values**.

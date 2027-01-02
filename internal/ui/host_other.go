@@ -19,6 +19,7 @@ type HostOptions struct {
 	Adapters        *adapters.Manager
 	Radar           *procmon.Monitor
 	Triage          *triage.Manager
+	Alerts          bool
 }
 
 func Run(_ HostOptions) error {

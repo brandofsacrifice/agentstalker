@@ -17,7 +17,7 @@ func attachParentConsole(args []string) {
 	headless := false
 	for _, a := range args {
 		name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if name != "demo" && name != "dev" {
+		if name != "demo" && name != "dev" && name != "no-alerts" {
 			headless = true
 		}
 	}

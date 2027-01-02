@@ -2057,11 +2057,11 @@
     row('XSS SHIELD', 'Pure DOM textContent only (zero unsafe HTML sinks)');
     row('DLL LOADER', p.zero_win_loader ? 'Pure-Go native (zero go-winloader reflection)' : 'standard');
     row('READ-ONLY MODE', 'Default ON (by design; session-only arm toggle for user-owned agent kill gate)');
-    row('KILL GATE', '5-layer: Session-Arm -> Self-Protect -> Allow-List -> TOCTOU Path -> Session Audit Log');
+    row('KILL GATE', 'Session-Arm -> Self-Protect -> Allow-List -> TOCTOU Path -> Session Audit Log');
     row('REMOTE SSH POLICY', 'Pull-only OS ssh.exe (BatchMode, StrictHostKeyChecking=yes, ForwardAgent=no, 0 keys stored)');
     row('TOKENS SPENT', '0 (NullIris makes zero LLM calls)');
     row('CLEARTEXT IN LOGS', String(p.secrets_redacted_total || 0) + ' masked in UI');
-    row('VERSION', 'NullIris v' + (p.engine_version || '0.13.0'));
+    row('VERSION', 'NullIris v' + (p.engine_version || '0.14.0'));
     body.appendChild(grid);
   }
 

@@ -2,7 +2,11 @@
 
 All notable changes to **NullIris** are documented in this file.
 
-## Unreleased
+## v0.14.0
+- **Alerts:** new critical findings raise a Windows notification (`--no-alerts` turns it off).
+- **Claude Code guard:** opt-in `--guard ask|deny` hook checks commands against the critical rules before they run. See `docs/GUARD.md`.
+- **Severity:** wiping a drive or home folder is now critical; `chmod 777` is now high and has its own rule, `PRIV-002`.
+- **Wording:** replaced security jargon in the UI and docs with plain descriptions.
 - **Detection:** drive/home wipes via `Remove-Item`, `rd /s` and `rm -rf /*` are now caught in any argument order (some previously produced no finding). Added `iex (irm ...)`, `DownloadString`, `bash <(curl ...)`, `powershell -e`, `cat .env`, `npx --yes` and multi-line `curl` uploads.
 - **False positives:** `curl -f`, `curl ... | cut -d`, `.env.example` and edits that merely mention `.env` no longer flag.
 - **Claude Code:** token usage is counted once per message (was once per content block), replayed bookkeeping records are skipped, and session titles, file names, exit codes and subagent parents are shown.

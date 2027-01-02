@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency SOC triage helper for NullIris.
+"""Zero-dependency triage helper for NullIris.
 
 Reads %APPDATA%\\NullIris\\open_findings.json, masks secrets before displaying
 source lines, surgically scrubs confirmed secret lines while preserving JSONL validity,
@@ -486,7 +486,7 @@ def cmd_reopen(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="NullIris zero-dependency SOC triage helper")
+    p = argparse.ArgumentParser(description="NullIris zero-dependency triage helper")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("list", help="List open findings from open_findings.json filtered against triage.json")

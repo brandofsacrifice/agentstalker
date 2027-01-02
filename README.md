@@ -6,7 +6,9 @@
 
 Watch every **tool call**, **shell executable**, **thinking trace**, **exit code**, and **security risk flag** across **Antigravity**, **Codex**, **Claude Code**, **GrokBot**, **Remote SSH (Hermes, systemd, VPS agents)**, and custom agents.
 
-> **Centralized way to monitor all your agents and mitigate risk effectively and safely.**
+> **One place to see what your agents did, get alerted to critical actions, and (for Claude Code) optionally stop them before they run.**
+
+NullIris reads logs, so the app itself reports actions after they happen. Only the opt-in [Claude Code guard](docs/GUARD.md) acts beforehand.
 
 ---
 
@@ -17,7 +19,7 @@ Watch every **tool call**, **shell executable**, **thinking trace**, **exit code
 | Live Feed · Flight Recorder · Pure-DOM Diff | Neural Constellation · Radar Sweep |
 | :---: | :---: |
 | ![NullIris Live Feed](docs/screenshots/01-live-feed.png) | ![NullIris Neural Constellation](docs/screenshots/02-neural-map.png) |
-| **Per-Agent Resource Radar & Kill Gate** | **SOC Triage Inbox & Secret Shield** |
+| **Per-Agent Resource Radar & Kill Gate** | **Triage Inbox & Secret Shield** |
 | ![NullIris Resource Radar](docs/screenshots/03-radar.png) | ![NullIris Security Matrix](docs/screenshots/04-security-triage.png) |
 
 ---
@@ -126,7 +128,7 @@ A lightweight Task Manager scoped strictly to AI agent processes (zero PowerShel
 - **Command Frequency Ledger:** Deduplicated shell commands sorted by frequency — click any row to filter Live Feed to that command.
 - **Opt-In Kill Gate:** Starts **`LOCKED · READ-ONLY`** on every launch. If you want to stop a stuck user-owned agent process, toggle to arm (session-only, never saved, no Admin/UAC), click `KILL`, verify the executable path in the confirmation modal, and confirm — every action is recorded in the in-session Live Feed audit trail.
 
-### 4. Security Matrix (SOC Triage Inbox)
+### 4. Security Matrix (Triage Inbox)
 Turns noisy security flags into a clear, actionable inbox you can actually work down to **Inbox Zero**.
 - **Security vs. Operational:** Separates real security findings (`EXEC-*`, `PRIV-*`, `CRED-*`, `NET-*`, `SUPPLY-*`) from routine daemon retries or non-zero exit codes.
 - **Plain-English Cards & Provenance:** Expand any grouped card to read *why* it flagged, what pattern matched, the exact `path:line` location, and a deterministic **`NI-XXXXXXXX`** finding ID.
@@ -140,6 +142,12 @@ Live health telemetry (`watching` / `idle` / `error`, files tracked, bytes read,
 - **Local Watcher:** Add any local `*.jsonl` or `*.log` file, folder, or glob.
 - **Remote SSH:** Add pull-only VPS log watchers (`file`, `journald`, or `forced` key-pinned mode) with a **`TEST SSH`** pre-flight button before saving. No SSH keys or passwords are stored.
 - **Watch Rules:** Create custom local regex triggers (`WATCH-XXX`) that flag matching events with your chosen severity — zero tokens spent.
+
+### Critical Alerts
+A Windows notification appears when a new critical finding arrives while NullIris is running. Each finding alerts once, and bursts are combined. Turn this off with `--no-alerts` or in Windows notification settings.
+
+### Claude Code Guard (Opt-In)
+`nulliris.exe --guard ask` runs as a Claude Code hook and asks you before a critical command executes. See [docs/GUARD.md](docs/GUARD.md).
 
 ### Headless Triage CLI Bridge
 
@@ -165,6 +173,7 @@ PowerShell does not wait for GUI-subsystem programs, so the prompt may return be
 ## Documentation
 
 - [Security Architecture & Threat Model](docs/SECURITY_ARCHITECTURE.md)
+- [Claude Code Guard](docs/GUARD.md)
 - [Remote SSH Watchers (Pull-Only VPS Monitoring)](docs/REMOTE_SSH.md)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)

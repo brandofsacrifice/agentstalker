@@ -125,6 +125,7 @@ type HostOptions struct {
 	Adapters        *adapters.Manager
 	Radar           *procmon.Monitor
 	Triage          *triage.Manager
+	Alerts          bool // desktop notifications for new critical findings
 }
 
 type ipcRequest struct {
@@ -161,7 +162,7 @@ var activeHost *hostState
 func Run(opts HostOptions) error {
 	runtime.LockOSThread()
 
-	// Per-Monitor DPI Awareness v2 (-4) for razor-sharp rendering on high-DPI displays.
+	// Per-Monitor DPI Awareness v2 (-4) for sharp rendering on high-DPI displays.
 	_, _, _ = procSetProcessDpiAwareCtx.Call(^uintptr(3))
 
 	html, styleHash, scriptHash, err := BuildHardenedHTML()
@@ -309,7 +310,17 @@ func Run(opts HostOptions) error {
 	_ = chromium.Show()
 
 	// Subscribe to batched 120ms store deltas.
+	alerts := alertGate{resolved: opts.Triage.IsResolved}
+	alertsOn := opts.Alerts && trayAdd(hwnd, appIcon)
 	opts.Store.SetDeltaCallback(func(delta model.DeltaBatch) {
+		if alertsOn {
+			if title, body, ok := alerts.next(delta.Events, time.Now()); ok {
+				if opts.DemoMode {
+					title = "[Demo] " + title
+				}
+				trayAlert(hwnd, title, body)
+			}
+		}
 		h.pushEnvelope(ipcEnvelope{
 			Type:    "delta",
 			Payload: delta,
@@ -355,7 +366,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			activeHost.drainPushQueue()
 		}
 		return 0
+	case wmAppTray:
+		onTrayMessage(hwnd, lParam)
+		return 0
 	case wmDestroy:
+		trayRemove(hwnd)
 		_, _, _ = procPostQuitMessage.Call(0)
 		return 0
 	}
@@ -530,7 +545,7 @@ func (h *hostState) handleIPC(raw string) {
 			Kind:         model.KindSystem,
 			ToolName:     "kill-gate",
 			Title:        fmt.Sprintf("Terminated %s (PID %d · %s)", res.Name, res.PID, res.AgentFamily),
-			Body:         "Unprivileged same-user TerminateProcess verified via 5-layer zero-trust gate. Exe: " + res.ExePath,
+			Body:         "Unprivileged same-user TerminateProcess after arming, allow-list and live path checks. Exe: " + res.ExePath,
 		})
 		h.radar.RefreshNow()
 		reply(true, map[string]any{
@@ -664,7 +679,7 @@ func (h *hostState) handleIPC(raw string) {
 				Kind:         model.KindSystem,
 				ToolName:     "triage",
 				Title:        fmt.Sprintf("Reopened finding %s", p.FindingID),
-				Body:         "Returned finding to Open SOC Triage queue.",
+				Body:         "Returned finding to open triage queue.",
 			})
 		}
 		flagged := h.store.QueryEvents(model.EventFilter{MinRisk: model.RiskWarn, Domain: "security", Limit: 300}, true)
