@@ -21,9 +21,9 @@ Walk the user through open **NullIris** findings like a fast, zero-bloat SOC tri
 ## Workflow
 
 ### 1. Pull the Open Queue
-Run the helper relative to this skill directory:
+Run the helper relative to this skill directory. It needs Python 3 and nothing else; the commands below use [uv](https://docs.astral.sh/uv/). Without uv, replace `uv run --no-project python` with `python3` (on Windows, `python3` may be only a Microsoft Store shortcut that fails):
 ```powershell
-python3 "<skill-dir>/scripts/triage_helper.py" list
+uv run --no-project python "<skill-dir>/scripts/triage_helper.py" list
 ```
 - If no `open_findings.json` snapshot exists yet, tell the user to launch NullIris (or run `nulliris.exe --triage-list`) once to generate it.
 - Group and present findings concisely:
@@ -34,7 +34,7 @@ python3 "<skill-dir>/scripts/triage_helper.py" list
 ### 2. Inspect Safely (Zero Raw Secrets)
 To see context around a flagged line without leaking credentials:
 ```powershell
-python3 "<skill-dir>/scripts/triage_helper.py" inspect-line "<source_path>" <source_line>
+uv run --no-project python "<skill-dir>/scripts/triage_helper.py" inspect-line "<source_path>" <source_line>
 ```
 
 ### 3. Remediate Cleartext Secret Leaks (Vault → Confirm → Scrub → Resolve)
@@ -44,12 +44,12 @@ For each `cleartext_secret` finding:
 3. **Wait for explicit user confirmation** before editing the log file.
 4. Once confirmed, scrub only the matched secret token on that exact line (preserves JSONL validity and replaces with `[SCRUBBED_BY_USER]`):
    ```powershell
-   python3 "<skill-dir>/scripts/triage_helper.py" scrub-line "<source_path>" <source_line> --confirm
+   uv run --no-project python "<skill-dir>/scripts/triage_helper.py" scrub-line "<source_path>" <source_line> --confirm
    ```
 5. Verify the command reports `remaining_secret_hits=0`.
 6. Clear the finding so NullIris updates live to **Inbox Zero**:
    ```powershell
-   python3 "<skill-dir>/scripts/triage_helper.py" resolve <FINDING_ID> --status resolved --note "Credential vaulted/rotated and scrubbed from source line" --rule-id "<RULE_ID>" --source-path "<PATH>" --source-line <LINE>
+   uv run --no-project python "<skill-dir>/scripts/triage_helper.py" resolve <FINDING_ID> --status resolved --note "Credential vaulted/rotated and scrubbed from source line" --rule-id "<RULE_ID>" --source-path "<PATH>" --source-line <LINE>
    ```
 
 ### 4. Triage Security Rule Flags
@@ -61,13 +61,13 @@ For each `security_rule` finding (`EXEC-*`, `NET-*`, `CRED-*`, `WATCH-*`, etc.):
 2. Ask the user which disposition they want (batch similar items when helpful).
 3. Persist each approved disposition:
    ```powershell
-   python3 "<skill-dir>/scripts/triage_helper.py" resolve <FINDING_ID> --status <resolved|false_positive|accepted_risk> --note "<concise reason>" --rule-id "<RULE_ID>" --title "<TITLE>" --severity "<SEVERITY>"
+   uv run --no-project python "<skill-dir>/scripts/triage_helper.py" resolve <FINDING_ID> --status <resolved|false_positive|accepted_risk> --note "<concise reason>" --rule-id "<RULE_ID>" --title "<TITLE>" --severity "<SEVERITY>"
    ```
 
 ### 5. Reopen a Finding (Undo)
 If a finding was cleared by mistake:
 ```powershell
-python3 "<skill-dir>/scripts/triage_helper.py" reopen <FINDING_ID>
+uv run --no-project python "<skill-dir>/scripts/triage_helper.py" reopen <FINDING_ID>
 ```
 
 ## Reference

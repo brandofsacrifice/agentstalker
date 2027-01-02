@@ -2,6 +2,16 @@
 
 All notable changes to **NullIris** are documented in this file.
 
+## Unreleased
+- **Detection:** drive/home wipes via `Remove-Item`, `rd /s` and `rm -rf /*` are now caught in any argument order (some previously produced no finding). Added `iex (irm ...)`, `DownloadString`, `bash <(curl ...)`, `powershell -e`, `cat .env`, `npx --yes` and multi-line `curl` uploads.
+- **False positives:** `curl -f`, `curl ... | cut -d`, `.env.example` and edits that merely mention `.env` no longer flag.
+- **Claude Code:** token usage is counted once per message (was once per content block), replayed bookkeeping records are skipped, and session titles, file names, exit codes and subagent parents are shown.
+- **Codex:** shell commands are unwrapped from JSON arguments; cached tokens are no longer counted twice.
+- **Triage:** finding IDs cover the whole command and file path, so dismissing one finding cannot hide another with the same first 60 characters. Findings on longer commands or on file paths that were already resolved will reopen once.
+- **Visibility:** records over 512 KB appear as a feed entry instead of being dropped silently.
+- **CLI:** `--version`, `--self-check` and `--triage-*` now print in the terminal from the release build.
+- **Build:** `build.ps1` and the release workflow stop when vet or tests fail.
+
 ## v0.13.0
 - Added dedicated **Remote VPS orbital hubs** (`remote_host`) and dashed teal `ssh` edges in **2 NEURAL MAP**, always pinning every `remote-*` and `custom-*` source regardless of session cap.
 - Added **`TEST SSH`** read-only connectivity check (`testRemoteSource` IPC) using the exact same hardened SSH flags, with redacted error reporting.

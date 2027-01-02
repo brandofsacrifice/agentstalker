@@ -68,11 +68,10 @@ func NormalizeStatus(raw string) (string, error) {
 }
 
 // RuleFindingID returns a stable, deterministic finding ID for a security/operational rule hit.
+// The whole text is hashed: with a prefix, dismissing one "cd <long path> && ..." command would
+// silently dismiss every later command that starts the same way.
 func RuleFindingID(ruleID, sessionID, cmdOrTitle string) string {
 	norm := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(cmdOrTitle, "\r", " "), "\n", " "))
-	if len(norm) > 60 {
-		norm = norm[:60]
-	}
 	sum := sha256.Sum256([]byte("RULE|" + ruleID + "|" + sessionID + "|" + norm))
 	return "NI-" + strings.ToUpper(hex.EncodeToString(sum[:4]))
 }

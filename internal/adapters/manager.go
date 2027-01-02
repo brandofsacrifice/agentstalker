@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/brandofsacrifice/nulliris/internal/config"
@@ -301,36 +302,19 @@ func isTestFixtureWrite(ev model.Event) bool {
 	if ev.Kind != model.KindAction {
 		return false
 	}
-	l := ev.ToolName
-	if l != "write_file" && l != "edit_file" {
+	switch strings.ToLower(ev.ToolName) {
+	case "write_file", "edit_file", "write", "edit", "multiedit":
+	default:
 		return false
 	}
-	args := ev.ArgsJSON
-	return len(args) > 0 && (containsCI(args, "_test.go") || containsCI(args, "demo.go"))
-}
-
-func containsCI(s, sub string) bool {
-	if len(sub) > len(s) {
-		return false
-	}
-	for i := 0; i <= len(s)-len(sub); i++ {
-		match := true
-		for j := 0; j < len(sub); j++ {
-			a, b := s[i+j], sub[j]
-			if a >= 'A' && a <= 'Z' {
-				a += 32
-			}
-			if b >= 'A' && b <= 'Z' {
-				b += 32
-			}
-			if a != b {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
+	// Judge by the target path only: file contents that merely mention a test file must not
+	// downgrade a real secret.
+	paths := security.ToolPaths(ev.ArgsJSON)
+	for _, p := range paths {
+		p = strings.ToLower(p)
+		if !strings.HasSuffix(p, "_test.go") && !strings.HasSuffix(p, "demo.go") {
+			return false
 		}
 	}
-	return false
+	return len(paths) > 0
 }

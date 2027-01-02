@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -16,6 +17,9 @@ const (
 	MaxBodyBytes = 32 * 1024
 	// InitialTailBytes limits initial read offset when opening large historical logs.
 	InitialTailBytes = 256 * 1024
+	// LateTailBytes bounds the first read of a log that appears after startup (e.g. a resumed old
+	// session), so its full history is not replayed into the ring buffer as live activity.
+	LateTailBytes = 4 * 1024 * 1024
 )
 
 // OpenReadOnly opens a local file strictly read-only after cleaning its path.
@@ -183,15 +187,21 @@ func readBoundedLine(r *bufio.Reader, limit int) (data []byte, consumed int64, t
 	}
 }
 
+// ClipUTF8 returns at most max bytes of s without splitting a multi-byte rune.
+func ClipUTF8(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
+}
+
 // CapBody truncates overly large event bodies cleanly at UTF-8-friendly boundaries.
 func CapBody(s string, maxBytes int) (string, bool) {
 	if len(s) <= maxBytes {
 		return s, false
 	}
-	cut := s[:maxBytes]
-	// Avoid splitting a multi-byte UTF-8 rune at the boundary.
-	for len(cut) > 0 && (cut[len(cut)-1]&0xC0) == 0x80 {
-		cut = cut[:len(cut)-1]
-	}
-	return cut + "\n… [truncated by NullIris memory cap]", true
+	return ClipUTF8(s, maxBytes) + "\n… [truncated by NullIris memory cap]", true
 }

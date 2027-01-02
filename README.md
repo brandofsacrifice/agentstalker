@@ -132,7 +132,7 @@ Turns noisy security flags into a clear, actionable inbox you can actually work 
 - **Plain-English Cards & Provenance:** Expand any grouped card to read *why* it flagged, what pattern matched, the exact `path:line` location, and a deterministic **`NI-XXXXXXXX`** finding ID.
 - **Clear & Track:** Click **`✓ RESOLVE`**, **`FALSE POSITIVE`**, or **`ACCEPT RISK`** — counts drop live across Security Matrix, Live Feed, Fleet Rail, and Neural Map, and stay cleared across relaunches. Switch to **`RESOLVED`** anytime to review history or **`REOPEN`**.
 - **Secret Shield Provenance:** Shows which detectors are clean (`0 HITS`) vs. actual cleartext patterns found in source logs (raw values are masked before entering memory, never stored).
-- **Agent-Assisted Triage:** Click **`HAND OFF TO AGENT`** on a finding (or **`HAND OFF ALL (N)`** for a batch) to copy a prompt for the bundled [`.agents/skills/nulliris-triage`](.agents/skills/nulliris-triage/SKILL.md) skill, which inspects lines with secrets masked and waits for your confirmation before scrubbing a rotated credential.
+- **Agent-Assisted Triage:** Click **`HAND OFF TO AGENT`** on a finding (or **`HAND OFF ALL (N)`** for a batch) to copy a prompt for the bundled [`.agents/skills/nulliris-triage`](.agents/skills/nulliris-triage/SKILL.md) skill, which inspects lines with secrets masked and waits for your confirmation before scrubbing a rotated credential. The skill (not the app) needs Python 3, for example through `uv`.
 - **Redacted Reports:** Export double-redacted `.md` or `.json` snapshots to `Documents\NullIris-Reports`.
 
 ### 5. Sources
@@ -142,6 +142,9 @@ Live health telemetry (`watching` / `idle` / `error`, files tracked, bytes read,
 - **Watch Rules:** Create custom local regex triggers (`WATCH-XXX`) that flag matching events with your chosen severity — zero tokens spent.
 
 ### Headless Triage CLI Bridge
+
+PowerShell does not wait for GUI-subsystem programs, so the prompt may return before the output; append `| Out-Host` to wait for it.
+
 ```powershell
 .\dist\nulliris.exe --triage-list
 .\dist\nulliris.exe --triage-resolve NI-1234ABCD --triage-status accepted_risk --triage-note "Reviewed local command"

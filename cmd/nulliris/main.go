@@ -19,6 +19,8 @@ import (
 const version = "0.13.0"
 
 func main() {
+	attachParentConsole(os.Args[1:])
+
 	devMode := flag.Bool("dev", false, "Enable WebView2 DevTools for local UI debugging")
 	demoMode := flag.Bool("demo", false, "Populate mock demo events (no local agents required)")
 	selfCheck := flag.Bool("self-check", false, "Run read-only local discovery + process radar headlessly and print summary")

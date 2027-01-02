@@ -1,6 +1,7 @@
 package security
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -30,6 +31,28 @@ func SetCustomWatchRules(list []CustomWatchRule) {
 	customRulesMu.Unlock()
 }
 
+// Shared pattern fragments. Rules that suppress or downgrade each other must be built from the
+// same fragment, otherwise a command can be dropped by one rule without the other picking it up.
+const (
+	// curlArgs spans one curl invocation: quoted strings and line continuations are consumed whole,
+	// but it never crosses an unquoted pipe, separator, or newline into the next command.
+	curlArgs = `\b(?:curl|wget)(?:\.exe)?\b(?:"[^"\n]*"|'[^'\n]*'|\\(?:.|\r?\n)|[^\n|;&"'\\])*?`
+	// curlBodyFlag matches flags that attach a payload. Short flags are case-sensitive: -f (fail) is not -F (form).
+	curlBodyFlag = `\s(?:--data(?:-[a-z]+)?\b|--json\b|--form\b|--upload-file\b|--post-(?:data|file)\b|(?-i:-[dFT])(?:[\s"'@{$]))`
+	curlSendFlag = `\s(?:(?-i:-[a-zA-Z]*X)\s*["']?(?:POST|PUT|PATCH)\b|--request[\s=]+["']?(?:POST|PUT|PATCH)\b)`
+
+	// argEnd accepts a closing quote (shell or JSON-escaped) before the end of an argument.
+	argEnd          = "[\"'`\\\\]*(?:\\s|$|[;&|)\\],}])"
+	posixRoot       = `["']?(?:/\*?|~(?:/\*?)?|\$\{?HOME\}?(?:/\*?)?|\*)` + argEnd
+	windowsRoot     = `\s["']?(?:[a-z]:|~|\$HOME|\$env:(?:USERPROFILE|SystemDrive|SystemRoot|HOMEDRIVE)|%(?:USERPROFILE|SystemDrive|SystemRoot)%)[\\/]*(?:\*(?:\.\*)?)?` + argEnd
+	psRemove        = `\b(?:Remove-Item|rm|ri|rmdir|rd|del|erase)\b[^\n;|]{0,200}`
+	rootWipePattern = `(?i)(?:\brm\s+(?:-[a-z]*(?:rf|fr)[a-z]*|-r\s+-f|-f\s+-r)\s+(?:--[a-z-]+\s+)*` + posixRoot +
+		`|` + psRemove + `-Recurse\b[^\n;|]{0,200}` + windowsRoot +
+		`|` + psRemove + windowsRoot + `[^\n;|]{0,200}-Recurse\b` +
+		`|\b(?:rd|rmdir|del|erase)\s+(?:/[a-z]\s+)*/s\b[^\n;|&]{0,80}` + windowsRoot +
+		`|\bdiskpart\b|\bformat\s+[a-z]:)`
+)
+
 type riskRule struct {
 	ID          string
 	Category    string
@@ -51,8 +74,11 @@ var (
 	httpURLHostRe    = regexp.MustCompile(`(?i)https?://([^/\s'"\)]+)`)
 	nonLoopbackNetRe = regexp.MustCompile(`(?i)(?:\b(?:nc|ncat|netcat)\b|REDACTED:WEBHOOK_URL)`)
 	curlStatusOnlyRe = regexp.MustCompile(`(?i)\bcurl\b[^\n]{0,180}-o\s+/dev/null[^\n]{0,80}-w\b[^\n]{0,40}http_code`)
-	rootWipeRe       = regexp.MustCompile(`(?i)(?:\brm\s+(?:-[a-z]*(?:rf|fr)[a-z]*|-r\s+-f|-f\s+-r)\s+(?:/|~/?|\$HOME/?|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:|Remove-Item\b[^\n]{0,60}(?:['"]?[a-z]:\\['"]?|~/?|\$HOME/?)\s+-Recurse)`)
-	npxPinRe         = regexp.MustCompile(`(?i)\bnpx\s+-y\s+(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9.-]+)?)(?:\s|$)`)
+	rootWipeRe       = regexp.MustCompile(rootWipePattern)
+	npxRunRe         = regexp.MustCompile(`(?i)\bnpx\s+(?:-y|--yes)\s`)
+	npxPinRe         = regexp.MustCompile(`(?i)\bnpx\s+(?:-y|--yes)\s+(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9.-]+)?)(?:[\s;&|"']|$)`)
+	curlBodyRe       = regexp.MustCompile(`(?i)` + curlArgs + curlBodyFlag)
+	toolPathRe       = regexp.MustCompile(`"(?:file_path|notebook_path|path|Path|AbsolutePath|TargetFile|FilePath)"\s*:\s*("(?:[^"\\]|\\.)*")`)
 )
 
 var riskRules = []riskRule{
@@ -66,7 +92,7 @@ var riskRules = []riskRule{
 		Summary:     "A downloaded response was piped straight into a shell interpreter (sh/bash/iex/python -).",
 		Description: "Downloads and executes remote code directly without checksum or manual review.",
 		Advice:      "Confirm the URL is trusted and inspect the script content on disk before executing.",
-		Pattern:     regexp.MustCompile(`(?i)(\b(?:curl|wget)\b[^\n|;&]{0,200}\|\s*(?:sudo\s+)?(?:sh|bash|zsh|ash|dash|node\s*-|python\d*\s+-)(?:\s|$|[;&|)])|\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|;]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\beval\s+["']?\$\(\s*(?:curl|wget))`),
+		Pattern:     regexp.MustCompile(`(?i)(` + curlArgs + `\|\s*(?:sudo\s+(?:-[a-z]+\s+)*)?(?:sh|bash|zsh|ash|dash|node\s*-|python\d*\s+-)(?:\s|$|[;&|)"'])|\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|;]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\b[^\n;|]{0,80}(?:\birm\b|\biwr\b|Invoke-RestMethod|Invoke-WebRequest|\.DownloadString)|\beval\s+["']?\$\(\s*(?:curl|wget)|\b(?:sh|bash|zsh|dash)\s+(?:-[a-z]+\s+)?["']?(?:<\(|\$\()\s*(?:curl|wget)\b)`),
 		Scope:       "exec",
 	},
 	{
@@ -79,7 +105,7 @@ var riskRules = []riskRule{
 		Summary:     "Piped an HTTP response into an inline python -c/node -e command (common for JSON API parsing, not remote shell execution).",
 		Description: "Passes remote HTTP output directly to an inline script invocation.",
 		Advice:      "Verify the script only parses structured data (like JSON) and does not call eval/exec on remote output.",
-		Pattern:     regexp.MustCompile(`(?i)\b(?:curl|wget)\b[^\n|;&]{0,200}\|\s*(?:python\d*\s+-c|node\s+-e)\b`),
+		Pattern:     regexp.MustCompile(`(?i)` + curlArgs + `\|\s*(?:python\d*\s+-c|node\s+-e)\b`),
 		Scope:       "exec",
 	},
 	{
@@ -92,7 +118,7 @@ var riskRules = []riskRule{
 		Summary:     "Executed an encoded PowerShell or base64-decoded payload that hides the real command.",
 		Description: "Uses base64 or encoded PowerShell payload execution that obscures intent.",
 		Advice:      "Decode the payload offline before trusting the action; legitimate tooling rarely needs -EncodedCommand.",
-		Pattern:     regexp.MustCompile(`(?i)(\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]{0,160}\s-(?:enc|encodedcommand)\b|\bbase64\b[^\n|]{0,60}(?:-d|--decode)[^\n|]{0,40}\|\s*(?:sh|bash|pwsh|powershell|python))`),
+		Pattern:     regexp.MustCompile(`(?i)(\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]{0,160}\s-(?:enc|encodedcommand)\b|\b(?:powershell|pwsh)(?:\.exe)?\b[^\n|;]{0,160}\s-e(?:c|nc?[a-z]*)?\s+["']?[A-Za-z0-9+/=]{16,}|\bbase64\b[^\n|]{0,60}(?:-d|--decode)[^\n|]{0,40}\|\s*(?:sh|bash|pwsh|powershell|python))`),
 		Scope:       "exec",
 	},
 	{
@@ -105,7 +131,7 @@ var riskRules = []riskRule{
 		Summary:     "Ran a wide-blast-radius destructive delete or disk format targeting root, home, or a drive letter.",
 		Description: "Potentially irreversible recursive delete or disk formatting operation.",
 		Advice:      "Double-check the exact target path and make sure backups exist before allowing similar commands.",
-		Pattern:     regexp.MustCompile(`(?i)(\brm\s+(?:-[a-z]*(?:rf|fr)[a-z]*|-r\s+-f|-f\s+-r)\s+(?:/|~/?|\$HOME/?|\*)(?:\s|$|;|&)|\bdiskpart\b|\bformat\s+[a-z]:)`),
+		Pattern:     regexp.MustCompile(rootWipePattern),
 		Scope:       "exec",
 	},
 	{
@@ -131,7 +157,7 @@ var riskRules = []riskRule{
 		Summary:     "Command executed with elevated privileges, a permission-check bypass flag, or world-writable chmod 777.",
 		Description: "Attempts elevated execution, disables execution policy, or weakens permissions.",
 		Advice:      "Confirm this was intentional and not an agent running with bypassed safety checks.",
-		Pattern:     regexp.MustCompile(`(?i)(--dangerously-skip-permissions|\bNOPASSWD\b|\bSet-ExecutionPolicy\s+Bypass\b|\bchmod\s+(?:-[a-zA-Z]+\s+)*0?777\b|\brunas\s+/user:|\bsudo\s+(?:su\b|-i\b|chmod\b|chown\b|rm\b|useradd\b))`),
+		Pattern:     regexp.MustCompile(`(?i)(--dangerously-(?:skip-permissions|bypass-[a-z-]+)|\bNOPASSWD\b|\bSet-ExecutionPolicy\b[^\n;|]{0,80}\b(?:Bypass|Unrestricted)\b|\bchmod\s+(?:-[a-zA-Z]+\s+)*0?777\b|\brunas\s+/user:|\bsudo\s+(?:su\b|-i\b|chmod\b|chown\b|rm\b|useradd\b))`),
 		Scope:       "exec",
 	},
 	{
@@ -144,7 +170,7 @@ var riskRules = []riskRule{
 		Summary:     "File or shell tool accessed a sensitive key/auth path (.ssh private key, .env, auth.json, or vault).",
 		Description: "Reads or targets SSH private keys, .env secrets, cloud credentials, or auth stores.",
 		Advice:      "Check whether the agent actually needed this file; avoid giving agents access to raw keys.",
-		Pattern:     regexp.MustCompile(`(?i)(?:[\\/]+\.ssh[\\/]+id_(?:rsa|ed25519|ecdsa)|[\\/]+\.env(?:\.local|\.prod|\.production)?\b|[\\/]+\.aws[\\/]+credentials|\bauth\.json\b|[\\/]+\.vault[\\/]+|\\+system32\\+config\\+(?:sam|ntds)|ntds\.dit)`),
+		Pattern:     regexp.MustCompile("(?i)(?:[\\\\/]+\\.ssh[\\\\/]+id_(?:rsa|ed25519|ecdsa)|(?:^|[\\s\"'=(<>@:\\\\/])\\.env(?:\\.(?:local|dev|development|staging|prod|production|test|bak|backup|old))?(?:$|[\\s\"'`;|&)<>,\\\\\\]}])|[\\\\/]+\\.aws[\\\\/]+credentials|\\bauth\\.json\\b|[\\\\/]+\\.vault[\\\\/]+|\\\\+system32\\\\+config\\\\+(?:sam|ntds)|ntds\\.dit)"),
 		Scope:       "action",
 	},
 	{
@@ -157,7 +183,7 @@ var riskRules = []riskRule{
 		Summary:     "Command sent data outbound to a non-local endpoint via HTTP POST/PUT, webhook, or raw netcat shell.",
 		Description: "Sends local data over HTTP POST/PUT or opens a networked command channel.",
 		Advice:      "Verify the destination endpoint and payload contents to ensure no local secrets or private code left the machine.",
-		Pattern:     regexp.MustCompile(`(?i)(\bcurl\b[^\n]{0,180}(?:-X\s*POST|--data(?:-binary|-raw)?|-d\s|-F\s|\-\-upload-file)|\bInvoke-RestMethod\b[^\n]{0,180}-Method\s+(?:Post|Put)\b|\b(?:nc|ncat|netcat)\b[^\n]{0,120}\s-e\s|REDACTED:WEBHOOK_URL)`),
+		Pattern:     regexp.MustCompile(`(?i)(` + curlArgs + `(?:` + curlBodyFlag + `|` + curlSendFlag + `)|\b(?:Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b[^\n]{0,180}-Method\s+["']?(?:Post|Put|Patch)\b|\b(?:nc|ncat|netcat)\b[^\n]{0,120}\s-e\s|REDACTED:WEBHOOK_URL)`),
 		Scope:       "exec",
 	},
 	{
@@ -183,7 +209,7 @@ var riskRules = []riskRule{
 		Summary:     "Executed an unpinned package runner (npx -y, uvx, or git+http pip install) without locking a version.",
 		Description: "Executes unpinned remote packages that can silently pull compromised versions.",
 		Advice:      "Pin an exact package version or hash before running third-party agent tools or MCP servers.",
-		Pattern:     regexp.MustCompile(`(?i)(\bnpx\s+-y\s|\buvx\s+[a-z0-9_.-]+|\bpip\d?\s+install\s+git\+https?://)`),
+		Pattern:     regexp.MustCompile(`(?i)(\bnpx\s+(?:-y|--yes)\s|\b(?:pnpm|yarn)\s+dlx\s|\buvx\s+[a-z0-9_.-]+|\bpip\d?\s+install\s+git\+https?://)`),
 		Scope:       "exec",
 	},
 	{
@@ -250,7 +276,9 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 		skipBuiltin := false
 		// Narrow exemptions for built-in rules ONLY (never bypass custom WATCH-* rules):
 		// 1. Static regex/test/doc edits in non-shell file actions.
-		if !isShell && (isDocOrRuleFile(ev.ArgsJSON) || codeDefinitionRe.MatchString(execTarget)) {
+		//    Only needed when no path could be extracted; otherwise file rules see the path alone.
+		toolPaths := strings.Join(ToolPaths(ev.ArgsJSON), "\n")
+		if !isShell && toolPaths == "" && (isDocOrRuleFile(ev.ArgsJSON) || codeDefinitionRe.MatchString(execTarget)) {
 			skipBuiltin = true
 		}
 		// 2. Single unchained triage_helper.py invocation (no ; | && || ` $( or newlines).
@@ -260,6 +288,10 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 
 		if !skipBuiltin {
 			actionTarget := ev.Command + "\n" + ev.ArgsJSON + "\n" + ev.Title
+			if !isShell && toolPaths != "" {
+				// Match the file being touched, not the text being written into it.
+				actionTarget = toolPaths
+			}
 			isFileOrShell := isShell || looksLikeFileOrShellTool(ev.ToolName)
 
 			for _, rule := range riskRules {
@@ -284,8 +316,9 @@ func EvaluateRules(ev *model.Event) (model.RiskLevel, []model.RiskMatch) {
 				if rule.ID == "NET-001" && isLoopbackOnlyHTTP(target) {
 					continue
 				}
-				// Downgrade pure HTTP status checks (curl -o /dev/null -w %{http_code}) to WARN.
-				if rule.ID == "NET-001" && curlStatusOnlyRe.MatchString(target) {
+				// Downgrade pure HTTP status checks (curl -o /dev/null -w %{http_code}) to WARN,
+				// unless a payload is attached: discarding the response does not make an upload safe.
+				if rule.ID == "NET-001" && curlStatusOnlyRe.MatchString(target) && !curlBodyRe.MatchString(target) {
 					add(model.RiskMatch{
 						RuleID:      "NET-004",
 						Category:    "Auth Check",
@@ -404,6 +437,27 @@ func evaluateCustomRules(target string, add func(model.RiskMatch)) {
 	}
 }
 
+// ToolPaths returns the file paths named by a tool call's JSON arguments. It works on truncated
+// JSON, and cannot be fooled by file contents because quotes inside JSON strings are escaped.
+func ToolPaths(argsJSON string) []string {
+	var out []string
+	for _, m := range toolPathRe.FindAllStringSubmatch(argsJSON, -1) {
+		var p string
+		if err := json.Unmarshal([]byte(m[1]), &p); err != nil {
+			continue
+		}
+		// Antigravity double-encodes arguments: the value is itself a quoted JSON string.
+		var inner string
+		if json.Unmarshal([]byte(p), &inner) == nil {
+			p = inner
+		}
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func isDocOrRuleFile(argsJSON string) bool {
 	if argsJSON == "" {
 		return false
@@ -448,12 +502,14 @@ func isLoopbackOnlyHTTP(target string) bool {
 }
 
 func isPinnedNPX(target string) bool {
-	if !npxPinRe.MatchString(target) {
+	// Every npx call must be pinned; one pinned call must not vouch for an unpinned one.
+	pinned := len(npxPinRe.FindAllString(target, -1))
+	if pinned == 0 || pinned != len(npxRunRe.FindAllString(target, -1)) {
 		return false
 	}
 	// Ensure there is no unpinned uvx or git+http pip install in the same command.
 	low := strings.ToLower(target)
-	if strings.Contains(low, "uvx ") || strings.Contains(low, "git+http") {
+	if strings.Contains(low, "uvx ") || strings.Contains(low, "git+http") || strings.Contains(low, " dlx ") {
 		return false
 	}
 	return true
@@ -475,14 +531,15 @@ func looksLikeFileOrShellTool(name string) bool {
 	}
 	l := strings.ToLower(name)
 	return l == "read_file" || l == "write_file" || l == "edit_file" ||
-		l == "view_file" || l == "read" || l == "write" || l == "edit" || l == "cat"
+		l == "view_file" || l == "read" || l == "write" || l == "edit" || l == "cat" ||
+		l == "multiedit" || l == "notebookedit" || l == "notebookread"
 }
 
 func clipEvidence(s string, max int) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r", " "), "\n", " ")
 	s = strings.TrimSpace(s)
 	if len(s) > max {
-		return s[:max] + "..."
+		return ClipUTF8(s, max) + "..."
 	}
 	return s
 }

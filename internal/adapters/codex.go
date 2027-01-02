@@ -94,7 +94,6 @@ func (c *CodexAdapter) readIndex() {
 			ID:           rec.ID,
 			AgentType:    "codex",
 			Title:        rec.ThreadName,
-			Status:       "idle",
 			LastActivity: normalizeTS(rec.UpdatedAt),
 		})
 	}
@@ -130,10 +129,7 @@ func (c *CodexAdapter) scanSessions(initial bool) {
 		title := c.names[sessID]
 		c.mu.Unlock()
 
-		tail := int64(0)
-		if initial && off == 0 {
-			tail = security.InitialTailBytes
-		}
+		tail := firstReadTail(initial, off)
 		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(f.path, off, lastLine, tail)
 		if err != nil || (newOff == off && len(lines) == 0) {
 			continue
@@ -162,6 +158,9 @@ func (c *CodexAdapter) parseLine(sessID, title, path string, sourceLine int, raw
 		Payload   json.RawMessage `json:"payload"`
 	}
 	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		if len(raw) >= security.MaxLineBytes {
+			c.emit(oversizedLineEvent("codex", sessID, "", path, sourceLine, raw))
+		}
 		return
 	}
 	if title == "" {
@@ -220,11 +219,12 @@ func (c *CodexAdapter) parseLine(sessID, title, path string, sourceLine int, raw
 			if strings.Contains(strings.ToLower(name), "shell") || strings.Contains(strings.ToLower(name), "exec") {
 				kind = model.KindExec
 			}
+			cmd := codexCommand(args)
 			emitOne(model.Event{
 				Kind:     kind,
 				ToolName: name,
-				Title:    name + "  " + clipLine(args, 76),
-				Command:  args,
+				Title:    name + "  " + clipLine(cmd, 76),
+				Command:  cmd,
 				ArgsJSON: args,
 			})
 		case "custom_tool_call_output", "function_call_output":
@@ -258,7 +258,11 @@ func (c *CodexAdapter) parseLine(sessID, title, path string, sourceLine int, raw
 					inTok := int64FromAny(usage["input_tokens"])
 					cacheTok := int64FromAny(usage["cached_input_tokens"])
 					outTok := int64FromAny(usage["output_tokens"])
-					if inTok > 0 || outTok > 0 {
+					// OpenAI counts cached tokens inside input_tokens; the rest of NullIris treats them as separate.
+					if cacheTok <= inTok {
+						inTok -= cacheTok
+					}
+					if inTok > 0 || outTok > 0 || cacheTok > 0 {
 						emitOne(model.Event{
 							Kind:            model.KindSystem,
 							Title:           "Token usage checkpoint",
@@ -299,6 +303,34 @@ func (c *CodexAdapter) reportStatus() {
 		EventsEmitted: events,
 		Custom:        false,
 	})
+}
+
+// codexCommand unwraps the command line from shell-style JSON arguments such as
+// {"command":["bash","-lc","ls"]} or {"cmd":"ls"}; anything else is returned unchanged.
+func codexCommand(args string) string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(args), &m); err != nil {
+		return args
+	}
+	for _, key := range []string{"command", "cmd"} {
+		switch v := m[key].(type) {
+		case string:
+			if v != "" {
+				return v
+			}
+		case []any:
+			parts := make([]string, 0, len(v))
+			for _, p := range v {
+				if s, ok := p.(string); ok {
+					parts = append(parts, s)
+				}
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, " ")
+			}
+		}
+	}
+	return args
 }
 
 func extractCodexID(path string) string {

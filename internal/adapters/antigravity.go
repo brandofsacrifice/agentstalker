@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -221,10 +222,7 @@ func (a *AntigravityAdapter) scanTranscripts(initial bool) {
 		lastLine := a.lineNums[c.path]
 		a.mu.Unlock()
 
-		tail := int64(0)
-		if initial && offset == 0 {
-			tail = security.InitialTailBytes
-		}
+		tail := firstReadTail(initial, offset)
 		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(c.path, offset, lastLine, tail)
 		if err != nil {
 			continue
@@ -274,6 +272,9 @@ type agToolCallItem struct {
 func (a *AntigravityAdapter) parseLine(convID, path string, sourceLine int, meta agSessionMeta, raw string) {
 	var rec agTranscriptLine
 	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		if len(raw) >= security.MaxLineBytes {
+			a.emit(oversizedLineEvent("antigravity", convID, meta.workspace, path, sourceLine, raw))
+		}
 		return
 	}
 	ts := normalizeTS(rec.CreatedAt)
@@ -434,11 +435,44 @@ func (a *AntigravityAdapter) reportStatus() {
 	})
 }
 
+var rawTimestampRe = regexp.MustCompile(`"(?:timestamp|created_at)":"([^"]{10,40})"`)
+
+// firstReadTail bounds how much history is read the first time a log file is seen.
+func firstReadTail(initial bool, offset int64) int64 {
+	switch {
+	case offset != 0:
+		return 0
+	case initial:
+		return security.InitialTailBytes
+	default:
+		return security.LateTailBytes
+	}
+}
+
+// oversizedLineEvent makes a skipped record visible, so an agent cannot hide a tool call from
+// the feed just by making it larger than the line cap.
+func oversizedLineEvent(agentType, sessID, ws, path string, line int, raw string) model.Event {
+	ts := ""
+	if m := rawTimestampRe.FindStringSubmatch(raw); m != nil {
+		ts = normalizeTS(m[1])
+	}
+	return model.Event{
+		Timestamp:  ts,
+		AgentType:  agentType,
+		SessionID:  sessID,
+		Workspace:  ws,
+		Kind:       model.KindLog,
+		Title:      "Oversized record not analyzed (over 512 KB) - inspect the source line",
+		SourcePath: path,
+		SourceLine: line,
+	}
+}
+
 func summarizeArgs(tool string, m map[string]any) string {
 	if len(m) == 0 {
 		return ""
 	}
-	for _, key := range []string{"Path", "AbsolutePath", "TargetFile", "FilePath", "query", "SearchPath", "Role", "Url", "focus", "toolSummary"} {
+	for _, key := range []string{"Path", "AbsolutePath", "TargetFile", "FilePath", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "SearchPath", "Role", "Url", "focus", "toolSummary"} {
 		if v, ok := m[key].(string); ok && v != "" {
 			if strings.Contains(v, `\`) || strings.Contains(v, `/`) {
 				idx := strings.LastIndexAny(v, `\/`)
@@ -500,7 +534,7 @@ func clipLine(s string, max int) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r", " "), "\n", " ")
 	s = strings.TrimSpace(strings.Join(strings.Fields(s), " "))
 	if len(s) > max {
-		return s[:max] + "…"
+		return security.ClipUTF8(s, max) + "…"
 	}
 	return s
 }

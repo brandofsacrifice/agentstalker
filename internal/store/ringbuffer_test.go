@@ -225,3 +225,15 @@ func TestGraphIncludesRemoteVPSHubAndCustomSources(t *testing.T) {
 		t.Fatalf("missing expected topology elements: vpsHub=%v remoteSess=%v customSess=%v sshEdge=%v", hasVPSHub, hasRemoteSess, hasCustomSess, hasSSHEdge)
 	}
 }
+
+func TestStaleSessionIsNotActive(t *testing.T) {
+	s := New(10, "test")
+	defer s.Close()
+	s.Append(model.Event{AgentType: "claude", SessionID: "old", Timestamp: "2020-01-01T00:00:00Z", Kind: model.KindLog})
+	s.Append(model.Event{AgentType: "claude", SessionID: "new", Kind: model.KindLog})
+	for _, sess := range s.Sessions() {
+		if want := map[string]string{"old": "idle", "new": "active"}[sess.ID]; sess.Status != want {
+			t.Errorf("%s: status %q, want %q", sess.ID, sess.Status, want)
+		}
+	}
+}

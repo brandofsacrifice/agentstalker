@@ -101,10 +101,7 @@ func (g *GenericAdapter) scan(initial bool) {
 		off := g.offsets[f]
 		lastLine := g.lineNums[f]
 		g.mu.Unlock()
-		tail := int64(0)
-		if initial && off == 0 {
-			tail = 128 * 1024
-		}
+		tail := firstReadTail(initial, off)
 		lines, newOff, newLastLine, _, err := security.ReadNumberedLinesFrom(f, off, lastLine, tail)
 		if err != nil || (newOff == off && len(lines) == 0) {
 			continue

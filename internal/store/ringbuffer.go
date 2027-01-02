@@ -218,7 +218,7 @@ func (s *Store) Append(ev model.Event) model.Event {
 	if model.RiskRank(ev.RiskLevel) >= model.RiskRank(model.RiskWarn) && len(ev.RiskRules) > 0 {
 		keyText := ev.Command
 		if keyText == "" {
-			keyText = ev.Title
+			keyText = strings.Join(append([]string{ev.Title}, security.ToolPaths(ev.ArgsJSON)...), "|")
 		}
 		ev.FindingID = triage.RuleFindingID(ev.RiskRules[0].RuleID, ev.SessionID, keyText)
 	} else if ev.RedactedCount > 0 && len(ev.RedactedTypes) > 0 {
@@ -369,6 +369,9 @@ func (s *Store) Append(ev model.Event) model.Event {
 			s.sessions[ev.SessionID] = sess
 		}
 		sess.EventCount++
+		if derivesStatus(sess.AgentType) {
+			sess.Status = "active" // sessionsLocked demotes it once activity goes stale
+		}
 		if ev.Timestamp > sess.LastActivity {
 			sess.LastActivity = ev.Timestamp
 		}
@@ -608,9 +611,13 @@ func (s *Store) sessionsLocked() []model.AgentSession {
 		}
 	}
 
+	now := time.Now()
 	out := make([]model.AgentSession, 0, len(s.sessions))
 	for _, sess := range s.sessions {
 		cp := *sess
+		if derivesStatus(cp.AgentType) && cp.Status == "active" && isStale(cp.LastActivity, now) {
+			cp.Status = "idle"
+		}
 		if s.triageMgr != nil {
 			if maxR, ok := openMaxSec[cp.ID]; ok && maxR != "" {
 				cp.HighestRisk = maxR
@@ -627,6 +634,19 @@ func (s *Store) sessionsLocked() []model.AgentSession {
 		return out[i].LastActivity > out[j].LastActivity
 	})
 	return out
+}
+
+// activeWindow is how recently a session must have logged something to be shown as active.
+const activeWindow = 5 * time.Minute
+
+// derivesStatus reports whether an agent's logs carry no live status of their own.
+func derivesStatus(agentType string) bool {
+	return agentType == "claude" || agentType == "codex"
+}
+
+func isStale(ts string, now time.Time) bool {
+	t, err := time.Parse(time.RFC3339Nano, ts)
+	return err == nil && now.Sub(t) > activeWindow
 }
 
 // Counts returns total event counts by kind.
@@ -965,11 +985,11 @@ func (s *Store) QueryEvents(filter model.EventFilter, compactBody bool) []model.
 			continue
 		}
 		if compactBody && len(ev.Body) > 240 {
-			ev.Body = ev.Body[:240] + "…"
+			ev.Body = security.ClipUTF8(ev.Body, 240) + "…"
 			ev.BodyTruncated = true
 		}
 		if compactBody && len(ev.ArgsJSON) > 240 {
-			ev.ArgsJSON = ev.ArgsJSON[:240] + "…"
+			ev.ArgsJSON = security.ClipUTF8(ev.ArgsJSON, 240) + "…"
 		}
 		out = append(out, ev)
 	}
@@ -1032,11 +1052,11 @@ func (s *Store) flushLoop() {
 			// Compact bodies inside live push deltas so IPC stays ultra fast.
 			for i := range batch {
 				if len(batch[i].Body) > 240 {
-					batch[i].Body = batch[i].Body[:240] + "…"
+					batch[i].Body = security.ClipUTF8(batch[i].Body, 240) + "…"
 					batch[i].BodyTruncated = true
 				}
 				if len(batch[i].ArgsJSON) > 240 {
-					batch[i].ArgsJSON = batch[i].ArgsJSON[:240] + "…"
+					batch[i].ArgsJSON = security.ClipUTF8(batch[i].ArgsJSON, 240) + "…"
 				}
 			}
 

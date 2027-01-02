@@ -18,12 +18,16 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Verify pure-Go build & tests
+      # Separate steps: pwsh only reports the last command's exit code.
+      - name: Vet
         env:
           CGO_ENABLED: '0'
-        run: |
-          go vet ./...
-          go test -v ./...
+        run: go vet ./...
+
+      - name: Test
+        env:
+          CGO_ENABLED: '0'
+        run: go test -v ./...
 
       - name: Build Windows amd64 binary
         env:

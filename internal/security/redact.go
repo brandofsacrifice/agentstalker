@@ -120,7 +120,7 @@ var redactRules = []redactRule{
 	},
 	{
 		Type:    "BEARER_HEADER",
-		Pattern: regexp.MustCompile(`(?i)(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/=-]{12,}`),
+		Pattern: regexp.MustCompile(`(?i)(authorization\s*[:=]\s*bearer\s+)([A-Za-z0-9._~+/=-]{12,})`),
 		Simple:  "${1}[REDACTED:BEARER_HEADER]",
 	},
 	{
